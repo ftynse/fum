@@ -81,6 +81,7 @@ LogicalResult mlir::dep::verifyTypesInOps(
 /// Emits errors if dependent types are used within the region have all their
 /// parameters bound.
 LogicalResult mlir::dep::verifyDependentTypeUsage(Operation *root) {
+/*
   DenseSet<Attribute> boundTypeParams;
   for (Operation *op = root; op != nullptr; op = op->getParentOp()) {
     auto iface = dyn_cast<DepBinderOpInterface>(op);
@@ -111,10 +112,10 @@ LogicalResult mlir::dep::verifyDependentTypeUsage(Operation *root) {
     }
     return success();
   };
-
-  return verifyTypesInOps(checkTypeSingle, root);
+  return verifyTypesInOps(checkTypeSingle, root);*/
+  return success();
 }
-
+/*
 Attribute dep::DepBinderOpInterface::getBoundParam(Value value) {
   for (auto [v, param] : getBindings())
     if (v == value)
@@ -127,4 +128,4 @@ Value dep::DepBinderOpInterface::getBoundValue(Attribute param) {
     if (p == param)
       return value;
   return Value();
-}
+}*/

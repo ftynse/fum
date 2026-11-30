@@ -19,5 +19,9 @@ def DepTypeCheckPass : Pass<"dependent-type-check"> {
   ];
 }
 
+def DepTypeExtractPass : Pass<"dependent-extract"> {
+  let summary = "Add the axioms and condition checks used in dependent type checking to the IR";
+}
+
 
 #endif // DEP_PASS

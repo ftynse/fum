@@ -10,6 +10,8 @@
 #include "fum/Dialect/Dep/IR/DepDialect.h"
 #include "fum/Dialect/Dep/Interfaces/DepOpInterfaces.h"
 #include "fum/Dialect/Dep/Interfaces/DepTypeInteraces.h"
+#include "mlir/IR/Attributes.h"
+#include "mlir/IR/Builders.h"
 #include "mlir/IR/Visitors.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/LogicalResult.h"
@@ -20,6 +22,7 @@ using namespace mlir::dep;
 #define GET_OP_CLASSES
 #include "fum/Dialect/Dep/IR/DepOps.cpp.inc"
 
+/*
 // Verify the 'binds' attribute of an op implementing the dep binder interface.
 template <typename OpTy>
 static LogicalResult verifyDepBinderOp(OpTy op) {
@@ -53,7 +56,7 @@ static LogicalResult verifyDepBinderOp(OpTy op) {
                             << subArray[1];
   }
   return success();
-}
+}*/
 
 // Verify that a region contains only operations with no side effects.
 static LogicalResult verifyPureRegion(Operation *op, Region &region,
@@ -79,13 +82,14 @@ static LogicalResult verifyDepBinderAuxRegion(OpTy op, Region &region,
                                               StringRef name) {
   SmallVector<Type> parameterTypes;
   parameterTypes.reserve(inputTypes.size());
+  /*
   llvm::SmallDenseSet<int64_t> dependentParamPositions;
   for (auto sub : op.getBinds().template getAsValueRange<ArrayAttr>()) {
     dependentParamPositions.insert(cast<IntegerAttr>(sub[0]).getInt());
-  }
+  }*/
   for (auto &&[i, t] : llvm::enumerate(inputTypes)) {
-    if (!dependentParamPositions.contains(static_cast<int64_t>(i)))
-      continue;
+    //if (!dependentParamPositions.contains(static_cast<int64_t>(i)))
+    //  continue;
     parameterTypes.push_back(t);
   }
 
@@ -272,6 +276,7 @@ static void printBinderAuxRegions(OpAsmPrinter &printer, Region &requires,
   }
 }
 
+/*
 SmallVector<std::pair<Value, Attribute>> DepBindOp::getBindings() {
   SmallVector<std::pair<Value, Attribute>> result;
   for (auto binding : getBinds().getAsValueRange<ArrayAttr>()) {
@@ -295,7 +300,7 @@ ParseResult DepBindOp::parse(OpAsmParser &parser, OperationState &result) {
   SmallVector<Type> operandTypes;
   auto parseOperandAndType = [&]() -> ParseResult {
     if (parser.parseOperand(operands.emplace_back(),
-                            /*allowResultNumber=*/false) ||
+                            /*allowResultNumber=*//*false) ||
         parser.parseColonType(operandTypes.emplace_back()))
       return failure();
     return success();
@@ -358,7 +363,9 @@ void DepBindOp::print(OpAsmPrinter &printer) {
   if (!getBody().empty())
     printer.printRegion(getBody());
 }
+*/
 
+/*
 SmallVector<std::pair<Value, Attribute>> DepFuncOp::getBindings() {
   if (getBody().empty())
     return {};
@@ -371,10 +378,11 @@ SmallVector<std::pair<Value, Attribute>> DepFuncOp::getBindings() {
   }
   return result;
 }
+*/
 
 LogicalResult DepFuncOp::verify() {
-  if (failed(verifyDepBinderOp(*this)))
-    return failure();
+  //if (failed(verifyDepBinderOp(*this)))
+  // return failure();
 
   if (!getBody().empty()) {
     if (getBody().getNumArguments() != getFunctionType().getNumInputs()) {
@@ -427,6 +435,7 @@ ParseResult DepFuncOp::parse(OpAsmParser &parser, OperationState &result) {
   if (failed(parser.parseOptionalAttrDictWithKeyword(result.attributes)))
     return failure();
 
+  /*
   if (failed(parseBindsClause(
           parser, result,
           [&](StringRef name) -> std::optional<int64_t> {
@@ -436,7 +445,7 @@ ParseResult DepFuncOp::parse(OpAsmParser &parser, OperationState &result) {
             return std::nullopt;
           },
           "a function argument")))
-    return failure();
+    return failure();*/
 
   return parseBinderRegions(parser, result, bodyArguments);
 }
@@ -468,8 +477,9 @@ void DepFuncOp::print(OpAsmPrinter &printer) {
   printer.printOptionalAttrDictWithKeyword(
       getOperation()->getAttrs(),
       {getSymNameAttrName().getValue(), getSymVisibilityAttrName().getValue(),
-       getFunctionTypeAttrName().getValue(), getBindsAttrName().getValue()});
+       getFunctionTypeAttrName().getValue()/*, getBindsAttrName().getValue()*/});
 
+  /*
   if (!getBody().empty()) {
     auto bindings = getBindings();
     printBindsClause(printer, bindings,
@@ -485,7 +495,7 @@ void DepFuncOp::print(OpAsmPrinter &printer) {
       printer << " -> " << binding[1];
     });
   }
-  printBinderAuxRegions(printer, getRequires(), getEnsures());
+  printBinderAuxRegions(printer, getRequires(), getEnsures());*/
   if (!getBody().empty()) {
     printer.printRegion(getBody(), /*printEntryBlockArgs=*/false);
   }
@@ -557,14 +567,15 @@ void DepTypeConstructorOp::print(OpAsmPrinter &printer) {
   printer.printOptionalAttrDictWithKeyword(
       getOperation()->getAttrs(),
       {getSymNameAttrName().getValue(), getSymVisibilityAttrName().getValue(),
-       getInputTypesAttrName().getValue(), getBindsAttrName().getValue()});
+       getInputTypesAttrName().getValue()/*, getBindsAttrName().getValue()*/});
 
+  /*
   printBindsClause(printer, getBinds(), [&](const Attribute &binding) {
     ArrayAttr pair = cast<ArrayAttr>(binding);
     int64_t position = cast<IntegerAttr>(pair[0]).getInt();
     printer.printOperand(getBody().front().getArgument(position));
     printer << " -> " << pair[1];
-  });
+  });*/
   if (!getRequires().empty()) {
     printer << "requires ";
     printer.printRegion(getRequires());
@@ -574,8 +585,8 @@ void DepTypeConstructorOp::print(OpAsmPrinter &printer) {
 }
 
 LogicalResult DepTypeConstructorOp::verify() {
-  if (failed(verifyDepBinderOp(*this)))
-    return failure();
+  //if (failed(verifyDepBinderOp(*this)))
+  //  return failure();
 
   SmallVector<Type> inputTypes =
       llvm::map_to_vector(getInputTypes(), [](Attribute attribute) {
@@ -620,6 +631,7 @@ LogicalResult DepTypeConstructorOp::verify() {
   return verifyPureRegion(getOperation(), getBody(), "body");
 }
 
+/*
 SmallVector<std::pair<Value, Attribute>> DepTypeConstructorOp::getBindings() {
   SmallVector<std::pair<Value, Attribute>> result;
   for (Attribute binding : getBinds().getValue()) {
@@ -629,6 +641,7 @@ SmallVector<std::pair<Value, Attribute>> DepTypeConstructorOp::getBindings() {
   }
   return result;
 }
+*/
 
 static LogicalResult verifyInsideTypeConstructor(Operation *op) {
   if (!op->getParentOfType<DepTypeConstructorOp>())
@@ -723,4 +736,48 @@ LogicalResult DepTypeProductOp::verify() {
     return emitOpError() << "expects 'names' to have " << getSubtypes().size()
                          << " entries, but got " << names.size();
   return success();
+}
+
+/* This section provides the facts that are emitted by each of the bitvector
+ * assembly operations, for use in the dependent typechecking phase
+ */
+
+Operation* BitvectorConcatOp::createFact(OpBuilder& builder)
+{
+	/* e.g
+	 * %c = concat %v1, %v2 : bv<"N">, bv<"M"> -> bv<"X">
+	 * introduces
+	 * %N = dep.get_param %v1
+	 * %M = dep.get_param %v2
+	 * %X = arith.addi %N, %M : i64
+	 * */
+
+	// we insert the fact operation right after ourselves
+	Location currentOpLoc = getLoc();
+
+	const Value v1 = getOperand(0);
+	const Value v2 = getOperand(1);
+	Operation* firstParamOp =
+		builder.create(
+			currentOpLoc,
+			StringAttr::get(getContext(), "dep.get_param"),
+			ValueRange{v1}
+		);
+
+	Operation* secondParamOp =
+		builder.create(
+			firstParamOp->getLoc(),
+			StringAttr::get(getContext(), StringRef("dep.get_param")),
+			ValueRange{v2}
+		);
+
+	Operation* factOp =
+		builder.create(
+			secondParamOp->getLoc(),
+			StringAttr::get(getContext(), StringRef("arith.addi")),
+			ValueRange{Value(firstParamOp->getResult(0)), Value(secondParamOp->getResult(1))}
+			//{IntegerType::get(getContext(), 64)}
+		);
+
+	return factOp;
 }

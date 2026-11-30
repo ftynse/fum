@@ -22,16 +22,16 @@ def DepBinderOpInterface : OpInterface<"DepBinderOpInterface"> {
   let cppNamespace = "::mlir::dep";
 
   let methods = [
-    InterfaceMethod<
-      /*desc=*/[{
-        Return a list of Value/Attribute pairs, each of which defines a
-        dependent type parameter binding. That is, the value is bound to the
-        parameter usable inside a dependent type.
-      }],
-      /*returnType=*/"::llvm::SmallVector<std::pair<::mlir::Value, ::mlir::Attribute>>",
-      /*name=*/"getBindings",
-      /*arguments=*/(ins)
-    >
+    //InterfaceMethod<
+    //  /*desc=*/[{
+    //    Return a list of Value/Attribute pairs, each of which defines a
+    //    dependent type parameter binding. That is, the value is bound to the
+    //    parameter usable inside a dependent type.
+    //  }],
+    //  /*returnType=*/"::llvm::SmallVector<std::pair<::mlir::Value, ::mlir::Attribute>>",
+    //  /*name=*/"getBindings",
+    //  /*arguments=*/(ins)
+    //>
   ];
 
   let extraClassDeclaration = [{
@@ -50,4 +50,30 @@ def DepBinderOpInterface : OpInterface<"DepBinderOpInterface"> {
     return ::mlir::dep::verifyDependentTypeUsage($_op);
   }];
   let verifyWithRegions = 1;
+}
+
+def DepFactInterface : OpInterface<"DepFactInterface"> {
+  let description = [{
+    Operations implementing this interface may bind SSA values to type
+    parameters used in dependent types.
+  }];
+
+  let cppNamespace = "::mlir::dep";
+
+  let methods = [
+	InterfaceMethod<
+      /*desc=*/[{
+          Gives an operation encoding the invariant of the dependent operation.
+		  This is used as a fact to prove dependent type equality.
+		  For example, a concatenation of two bitvectors with parameters N, M,
+		  producing an output bitvector with type X, would introduce the operation
+			  ```
+			  %X = arith.addi %N, %M : i64
+			  ```
+		}],
+      /*returnType=*/"::mlir::Operation *",
+      /*name=*/"createFact",
+      /*arguments=*/(ins "::mlir::OpBuilder&" : $builder)
+	>
+  ];
 }

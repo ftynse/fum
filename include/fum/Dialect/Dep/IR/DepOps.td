@@ -27,16 +27,13 @@ def DepFuncOp : Dep_Op<"func", [
   let description = [{
     Represents a function operating on dependent types and serving as a scope
     for binding values into type parameters. The arguments of the function
-    may use dependent types including parameters bound in the function itself.
-    For example, the following function accepts and returns bitvector of width
-    specified by the %szA` argument:
+    may use dependent types.
+	The dependent parameters are not explicit; instead they are introduced
+	during lowering.
 
     ```mlir
-    dep.func @allowed(%szA: i32, %A: !dep.bitvector<"szA">)
+    dep.func @allowed(%A: !dep.bitvector<"szA">)
     -> !dep.bitvector<"szA">
-    binds {
-      %szA -> "szA"
-    }
     ```
 
     Functions may have a body, in which case the value names introduced in the
@@ -51,11 +48,8 @@ def DepFuncOp : Dep_Op<"func", [
     the bitvector width to be positive as:
 
     ```mlir
-    dep.func @allowed(%szA: i32, %A: !dep.bitvector<"szA">)
+    dep.func @allowed(%A: !dep.bitvector<"szA">)
     -> !dep.bitvector<"szA">
-    binds {
-      %szA -> "szA"
-    }
     requires {
     ^bb0(%arg0: i32):
       %c0 = arith.constant 0 : i32
@@ -73,7 +67,7 @@ def DepFuncOp : Dep_Op<"func", [
   let arguments = (ins
     SymbolNameAttr:$sym_name,
     TypeAttrOf<FunctionType>:$function_type,
-    ArrayAttr:$binds, // TODO: pairs of TypeParamAttr/StringAttr and OperandPositionAttr/int
+    // ArrayAttr:$binds, // TODO: pairs of TypeParamAttr/StringAttr and OperandPositionAttr/int
     OptionalAttr<StrAttr>:$sym_visibility
   );
   let regions = (region
@@ -106,35 +100,14 @@ def DepCallOp : Dep_Op<"call"> {
       "$callee `(` $operands `)` attr-dict `:` functional-type($operands, $results)";
 }
 
-def DepBindOp : Dep_Op<"bind", [
-    RecursiveMemoryEffects,
-    RecursivelySpeculatable,
-    DeclareOpInterfaceMethods<DepBinderOpInterface>]> {
-  let summary = "Binds values to parameters of dependent types inline";
-  let description = [{
-    This is an inline counter-part of `dep.func`.
-  }];
+def DepGetParamOp : Dep_Op<"get_param"> {
+  let summary = "Extract an SSA value for a named type parameter";
   let arguments = (ins
-    ArrayAttr:$binds, // TODO: pairs of TypeParamAttr/StringAttr and OperandPositionAttr/int
-    Variadic<AnyType>:$operands
+    DepBitVectorType:$data // TODO: extend to arbitrary dep. types
   );
-  let results = (outs Variadic<AnyType>:$results);
-  let regions = (region
-    MaxSizedRegion<1>:$requires,
-    MaxSizedRegion<1>:$ensures,
-    AnyRegion:$body);
-  let hasVerifier = 1;
-  let hasCustomAssemblyFormat = 1;
 
-  let extraClassDeclaration = [{
-    int64_t getMaxBindablePosition() {
-      return getNumOperands();
-    }
-
-    ::mlir::Type getBoundValueType(int64_t position) {
-      return getOperand(position).getType();
-    }
-  }];
+  let results = (outs I64:$result);
+  let assemblyFormat = "$data attr-dict `:` type($data) `->` type($result)";
 }
 
 def DepTypeConstructorOp : Dep_Op<"type.constructor", [
@@ -243,5 +216,110 @@ def DepCheckTypeParamsEqual : Dep_Op<"check_type_params_equal"> {
                        TypeAttrOf<DepBitVectorType>:$rhs);
 }
 
+def DepUnify : Dep_Op<"unify"> {
+  let summary = "A Cast; makes a request to verify type equality to the typechecker";
+
+  let arguments = (ins DepBitVectorType:$in);
+  let results = (outs DepBitVectorType);
+}
+
+// bitvector ops --------------------------------------------------------------------
+
+def BitvectorConcatOp : Dep_Op<"bitvector.concat", [DeclareOpInterfaceMethods<DepFactInterface>]> {
+	let summary = "Concatenates two bitvectors.";
+
+	let arguments = (ins
+		DepBitVectorType:$v1,
+		DepBitVectorType:$v2
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorZextOp : Dep_Op<"bitvector.zext"> {
+	let summary = "Lengthens the input bitvector by padding zeros next to the MSB.";
+	let description = [{"Lengthens the input bitvector by padding zeros next to the MSB"}];
+
+	let arguments = (ins
+		DepBitVectorType:$value,
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorZerosOp : Dep_Op<"bitvector.zeros"> {
+	let summary = "Returns a fully reset bitvector of the given length";
+
+	let arguments = (ins
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorOnesOp : Dep_Op<"bitvector.ones"> {
+	let summary = "Returns a fully set bitvector of the given length";
+
+	let arguments = (ins
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorEmptyOp : Dep_Op<"bitvector.empty"> {
+	let summary = "Checks if a bitvector is empty";
+
+	let arguments = (ins
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs I1);
+}
+
+def BitvectorShlOp : Dep_Op<"bitvector.shl"> {
+	let summary = "Shifts a bitvector left and fills with zeros on the right";
+
+	let arguments = (ins
+		DepBitVectorType:$value,
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorShrOp : Dep_Op<"bitvector.shr"> {
+	let summary = "Shifts a bitvector right and fills with zeros on the left";
+
+	let arguments = (ins
+		DepBitVectorType:$value,
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorOrOp : Dep_Op<"bitvector.or"> {
+	let summary = "Bitwise OR between two bitvectors";
+
+	let arguments = (ins
+		DepBitVectorType:$x1,
+		DepBitVectorType:$x2
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorRotateRightOp : Dep_Op<"bitvector.ror"> {
+	let summary = "Bitvector right rotate";
+
+	let arguments = (ins
+		DepBitVectorType:$x1,
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
 
 #endif // DEP_OPS
