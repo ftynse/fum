@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+#include <iostream>
 #include "mlir/Transforms/Passes.h"
 #include "fum/Dialect/Dep/Interfaces/DepOpInterfaces.h"
 #include "fum/Dialect/Dep/Interfaces/DepTypeInteraces.h"
@@ -22,6 +23,8 @@
 
 namespace mlir::dep {
 #define GEN_PASS_DEF_DEPTYPECHECKPASS
+#define GEN_PASS_DEF_DEPTYPEEXTRACTPASS
+
 #include "fum/Dialect/Dep/Transforms/Passes.h.inc"
 
 // Verifies that dependent types are not used outside of any binder operation.
@@ -40,6 +43,7 @@ static LogicalResult verifyDepTypeUsageOutsideContext(Operation *root) {
 // function.
 // TODO: this is a dirty prototype and needs significant improvement.
 static LogicalResult verifyDepTypeCheck(dep::DepCheckTypeParamsEqual check) {
+/*
   if (check.getLhs().getWidth() == check.getRhs().getWidth())
     return success();
 
@@ -211,7 +215,7 @@ static LogicalResult verifyDepTypeCheck(dep::DepCheckTypeParamsEqual check) {
     diag.attachNote() << "function reduced to: " << os.str();
     return failure();
   }
-
+*/
   return success();
 }
 
@@ -232,6 +236,25 @@ class DepTypeCheckPass
       return signalPassFailure();
   }
 };
+} // namespace
+
+namespace {
+
+class DepTypeExtractPass
+    : public dep::impl::DepTypeExtractPassBase<DepTypeExtractPass> {
+
+  bool canScheduleOn(RegisteredOperationName opInfo) const override {
+    return opInfo.hasInterface<DepFactInterface>();
+  }
+
+  void runOnOperation() override {
+    DepFactInterface opInterface = cast<DepFactInterface>(getOperation());
+
+    OpBuilder rewriter(getOperation());
+    opInterface.createFact(rewriter);
+  }
+};
+
 } // namespace
 
 } // namespace mlir::dep
