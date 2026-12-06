@@ -242,16 +242,16 @@ namespace {
 
 class DepTypeExtractPass
     : public dep::impl::DepTypeExtractPassBase<DepTypeExtractPass> {
-
-  bool canScheduleOn(RegisteredOperationName opInfo) const override {
-    return opInfo.hasInterface<DepFactInterface>();
-  }
-
   void runOnOperation() override {
-    DepFactInterface opInterface = cast<DepFactInterface>(getOperation());
-
-    OpBuilder rewriter(getOperation());
-    opInterface.createFact(rewriter);
+    getOperation()->walk([](Operation* op)
+      {
+        if (op->getRegisteredInfo() && op->getRegisteredInfo()->hasInterface<DepFactInterface>())
+        {
+          DepFactInterface opInterface = dyn_cast<DepFactInterface>(op);
+          OpBuilder rewriter(op);
+          opInterface.createFact(rewriter);
+        }
+      });
   }
 };
 

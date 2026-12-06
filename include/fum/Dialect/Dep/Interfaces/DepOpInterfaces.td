@@ -71,8 +71,17 @@ def DepFactInterface : OpInterface<"DepFactInterface"> {
 			  %X = arith.addi %N, %M : i64
 			  ```
 		}],
-      /*returnType=*/"::mlir::Operation *",
+      /*returnType=*/"::llvm::LogicalResult",
       /*name=*/"createFact",
+      /*arguments=*/(ins "::mlir::OpBuilder&" : $builder)
+	>,
+  InterfaceMethod<
+      /*desc=*/[{,
+        Gives an operation encoding the (pre)conditions required on an operation.
+        For example, 
+		}],
+      /*returnType=*/"::llvm::LogicalResult",
+      /*name=*/"createCondition",
       /*arguments=*/(ins "::mlir::OpBuilder&" : $builder)
 	>
   ];

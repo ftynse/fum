@@ -8,9 +8,12 @@
 
 #include "fum/Dialect/Dep/IR/DepOps.h"
 #include "fum/Dialect/Dep/IR/DepDialect.h"
+#include "fum/Dialect/Dep/IR/ParamParse.h"
 #include "fum/Dialect/Dep/Interfaces/DepOpInterfaces.h"
 #include "fum/Dialect/Dep/Interfaces/DepTypeInteraces.h"
 #include "mlir/IR/Attributes.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Visitors.h"
 #include "llvm/ADT/STLExtras.h"
@@ -19,44 +22,10 @@
 using namespace mlir;
 using namespace mlir::dep;
 
+#include "fum/Dialect/Dep/IR/DepTypes.h.inc"
+
 #define GET_OP_CLASSES
 #include "fum/Dialect/Dep/IR/DepOps.cpp.inc"
-
-/*
-// Verify the 'binds' attribute of an op implementing the dep binder interface.
-template <typename OpTy>
-static LogicalResult verifyDepBinderOp(OpTy op) {
-  for (Attribute attr : op.getBinds().getValue()) {
-    auto subArray = dyn_cast<ArrayAttr>(attr);
-    if (!subArray || subArray.size() != 2)
-      return op.emitError()
-             << "expects 'binds' to be an array of size-two arrays";
-    auto positionAttr = dyn_cast<IntegerAttr>(subArray[0]);
-    if (!positionAttr)
-      return op.emitError()
-             << "expects the first entry of each pair in 'binds' "
-                "to be an integer, got "
-             << subArray[0];
-    int64_t position = positionAttr.getInt();
-    int64_t maxPosition = op.getMaxBindablePosition();
-    if (position >= maxPosition)
-      return op.emitError() << "binder position " << position
-                            << " is out of bounds, the op only binds "
-                            << maxPosition << " values to parameters";
-
-    Type boundValueType = op.getBoundValueType(position);
-    if (!isa<DepTypeParamInterface>(boundValueType))
-      return op.emitError() << "value bound to dependent type parameter '"
-                            << subArray[1] << "' has type " << boundValueType
-                            << " not allowed as dependent type parameter";
-
-    if (!isa<StringAttr>(subArray[1]))
-      return op.emitError() << "expects the second entry of each pair in "
-                               "'binds' to be a string, got "
-                            << subArray[1];
-  }
-  return success();
-}*/
 
 // Verify that a region contains only operations with no side effects.
 static LogicalResult verifyPureRegion(Operation *op, Region &region,
@@ -742,7 +711,7 @@ LogicalResult DepTypeProductOp::verify() {
  * assembly operations, for use in the dependent typechecking phase
  */
 
-Operation* BitvectorConcatOp::createFact(OpBuilder& builder)
+LogicalResult BitvectorConcatOp::createFact(OpBuilder& builder)
 {
 	/* e.g
 	 * %c = concat %v1, %v2 : bv<"N">, bv<"M"> -> bv<"X">
@@ -752,32 +721,37 @@ Operation* BitvectorConcatOp::createFact(OpBuilder& builder)
 	 * %X = arith.addi %N, %M : i64
 	 * */
 
-	// we insert the fact operation right after ourselves
-	Location currentOpLoc = getLoc();
+  Type i64 = builder.getI64Type();
+  Value lhsWidth = DepGetParamOp::create(builder, getLoc(), i64, getV1().getType());
+  Value rhsWidth = DepGetParamOp::create(builder, getLoc(), i64, getV2().getType());
 
-	const Value v1 = getOperand(0);
-	const Value v2 = getOperand(1);
-	Operation* firstParamOp =
-		builder.create(
-			currentOpLoc,
-			StringAttr::get(getContext(), "dep.get_param"),
-			ValueRange{v1}
-		);
+  arith::AddIOp::create(builder, getLoc(), i64, lhsWidth, rhsWidth);
 
-	Operation* secondParamOp =
-		builder.create(
-			firstParamOp->getLoc(),
-			StringAttr::get(getContext(), StringRef("dep.get_param")),
-			ValueRange{v2}
-		);
+	return success();
+}
 
-	Operation* factOp =
-		builder.create(
-			secondParamOp->getLoc(),
-			StringAttr::get(getContext(), StringRef("arith.addi")),
-			ValueRange{Value(firstParamOp->getResult(0)), Value(secondParamOp->getResult(1))}
-			//{IntegerType::get(getContext(), 64)}
-		);
+LogicalResult BitvectorConcatOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
 
-	return factOp;
+LogicalResult DepUnify::createFact(OpBuilder& builder)
+{
+  return success();
+}
+
+// create code to assert that the input param is equal to the output param
+LogicalResult DepUnify::createCondition(OpBuilder& builder)
+{
+  Type i64 = builder.getI64Type();
+  Value inputParam = DepGetParamOp::create(builder, getLoc(), i64, getOperand());
+
+  Value outputParam;
+  StringRef bitvectorParam = dyn_cast<DependentBitVectorType>(getResult().getType()).getWidth();
+  if (param_parser::expandParamToMLIR(bitvectorParam, outputParam, builder, getLoc()).failed())
+    return failure();
+
+  Value assert = arith::CmpIOp::create(builder, getLoc(), arith::CmpIPredicate::eq, inputParam, outputParam);
+  cf::AssertOp::create(builder, getLoc(), assert, "failed to unify dependent type parameters!");
+  return success();
 }

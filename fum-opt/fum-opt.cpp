@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
   mlir::DialectRegistry registry;
   registry.insert<mlir::dep::DepDialect, mlir::monad::MonadDialect,
                   mlir::arith::ArithDialect, mlir::func::FuncDialect,
-				  mlir::scf::SCFDialect,
+        				  mlir::scf::SCFDialect,
                   mlir::transform::TransformDialect>();
   registerExternalInterfaces(registry);
 

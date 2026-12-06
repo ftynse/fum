@@ -81,51 +81,5 @@ LogicalResult mlir::dep::verifyTypesInOps(
 /// Emits errors if dependent types are used within the region have all their
 /// parameters bound.
 LogicalResult mlir::dep::verifyDependentTypeUsage(Operation *root) {
-/*
-  DenseSet<Attribute> boundTypeParams;
-  for (Operation *op = root; op != nullptr; op = op->getParentOp()) {
-    auto iface = dyn_cast<DepBinderOpInterface>(op);
-    if (!iface)
-      continue;
-
-    boundTypeParams.insert_range(llvm::make_second_range(iface.getBindings()));
-  }
-
-  auto checkTypeSingle = [&](Operation *owner, Location loc,
-                             Type type) -> LogicalResult {
-    auto depType = dyn_cast<DepTypeInterface>(type);
-    if (!depType)
-      return success();
-
-    for (Attribute attr : depType.getParams()) {
-      if (!boundTypeParams.contains(attr)) {
-        return emitError(loc)
-               << "dependent type " << type << " uses type parameter " << attr
-               << " not bound to a value";
-      }
-    }
-    for (SymbolRefAttr symbol : depType.getReferencedSymbols()) {
-      if (!SymbolTable::lookupNearestSymbolFrom(owner, symbol)) {
-        return emitError(loc) << "dependent type " << type
-                              << " references undefined symbol " << symbol;
-      }
-    }
-    return success();
-  };
-  return verifyTypesInOps(checkTypeSingle, root);*/
   return success();
 }
-/*
-Attribute dep::DepBinderOpInterface::getBoundParam(Value value) {
-  for (auto [v, param] : getBindings())
-    if (v == value)
-      return param;
-  return Attribute();
-}
-
-Value dep::DepBinderOpInterface::getBoundValue(Attribute param) {
-  for (auto [value, p] : getBindings())
-    if (p == param)
-      return value;
-  return Value();
-}*/
