@@ -11,6 +11,7 @@
 #include "fum/Dialect/Dep/Interfaces/DepTypeInteraces.h"
 #include "mlir/Analysis/SliceAnalysis.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
@@ -240,18 +241,67 @@ class DepTypeCheckPass
 
 namespace {
 
+// better place to put this comparison?
+struct DependentBitVectorTypeCompare
+{
+  bool operator()(const DependentBitVectorType& bv1, const DependentBitVectorType& bv2) const
+  {
+    return bv1.getWidth() < bv2.getWidth();
+  }
+};
+
 class DepTypeExtractPass
     : public dep::impl::DepTypeExtractPassBase<DepTypeExtractPass> {
   void runOnOperation() override {
-    getOperation()->walk([](Operation* op)
+    WalkResult extractResult = getOperation()->walk([](Operation* op)
       {
         if (op->getRegisteredInfo() && op->getRegisteredInfo()->hasInterface<DepFactInterface>())
         {
           DepFactInterface opInterface = dyn_cast<DepFactInterface>(op);
           OpBuilder rewriter(op);
-          opInterface.createFact(rewriter);
+          if (opInterface.createCondition(rewriter).failed())
+            return WalkResult::interrupt();
+
+          if (opInterface.createFact(rewriter).failed())
+            return WalkResult::interrupt();
         }
+        return WalkResult::advance();
       });
+    
+    // now we have extracted all the conditions and facts, we can 
+    // replace bound parameters with their proper expressions
+    // TODO: make replacements only happen within a single region
+   
+    std::map<DependentBitVectorType, Value, DependentBitVectorTypeCompare> replacements;
+    WalkResult bindResult = getOperation()->walk([&](Operation* op)
+      {
+        IRRewriter rw(op);
+        // add a new binding to the context
+        if (op->getName().getStringRef() == DepBind::getOperationName())
+        {
+          DependentBitVectorType type = dyn_cast<DepBind>(*op).getLhs();
+          replacements[type] = dyn_cast<DepBind>(*op).getSsaValue();
+          rw.eraseOp(op);
+        }
+        // is there a better way to do this comparison?
+        // 
+        else if (op->getName().getStringRef() == DepGetParamOp::getOperationName())
+        {
+          DependentBitVectorType type = dyn_cast<DepGetParamOp>(*op).getDepType();
+          if (replacements.find(type) == replacements.end())
+          {
+            return WalkResult::advance();
+          }
+
+          IRRewriter rw(op);
+          rw.replaceOp(op, ValueRange{replacements.at(type)});
+        }
+
+        return WalkResult::advance();
+      });
+
+    if (extractResult.wasInterrupted())
+      return signalPassFailure();
   }
 };
 

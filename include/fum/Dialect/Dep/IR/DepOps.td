@@ -103,7 +103,7 @@ def DepCallOp : Dep_Op<"call"> {
 def DepGetParamOp : Dep_Op<"get_param", [Pure]> {
   let summary = "Extract an SSA value for a named type parameter";
   let arguments = (ins
-    TypeAttr:$dep_type // TODO: extend to arbitrary dep. types
+    TypeAttrOf<DepBitVectorType>:$dep_type // TODO: extend to arbitrary dep. types
   );
 
   let results = (outs I64:$result);
@@ -216,11 +216,17 @@ def DepCheckTypeParamsEqual : Dep_Op<"check_type_params_equal"> {
                        TypeAttrOf<DepBitVectorType>:$rhs);
 }
 
-def DepUnify : Dep_Op<"unify", [DeclareOpInterfaceMethods<DepFactInterface>]> {
+def DepUnify : Dep_Op<"unify", [Pure, DeclareOpInterfaceMethods<DepFactInterface>]> {
   let summary = "A Cast; makes a request to verify type equality to the typechecker";
 
   let arguments = (ins DepBitVectorType:$in);
   let results = (outs DepBitVectorType);
+}
+
+def DepBind : Dep_Op<"bind"> {
+  let summary = "Tells the typechecker that a dependent parameter connects to a specific SSA value";
+  let arguments = (ins TypeAttrOf<DepBitVectorType>:$lhs, I64:$ssa_value);
+  let results = (outs);
 }
 
 // bitvector ops --------------------------------------------------------------------

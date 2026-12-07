@@ -11,8 +11,10 @@
 #include <stack>
 #include <variant>
 
+#include "fum/Dialect/Dep/IR/DepOps.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/LogicalResult.h"
+#include "mlir/IR/Attributes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 
 using namespace llvm;
@@ -20,11 +22,11 @@ using namespace llvm;
 namespace mlir::dep::param_parser {
 
 enum class Op { plus };
-using TypeVar = StringRef;
+using TypeVar = StringAttr;
 using ParseTerm = std::variant<TypeVar, Op>;
 using RPNParse = SmallVector<ParseTerm>;
 
-static LogicalResult lexParam(StringRef param, SmallVector<ParseTerm>& lexResult)
+static LogicalResult lexParam(StringRef param, SmallVector<ParseTerm>& lexResult, MLIRContext* ctx)
 {
   SmallVector<ParseTerm> result;
 
@@ -37,22 +39,27 @@ static LogicalResult lexParam(StringRef param, SmallVector<ParseTerm>& lexResult
 
     if (ch == '+')
     {
-      result.emplace_back(varName);
+      result.emplace_back(StringAttr::get(ctx, StringRef(varName)));
       result.emplace_back(Op::plus);
       varName.clear();
     }
-
-    varName += ch;
+    else
+    {
+      varName += ch;
+    }
   }
+
+  if (!varName.empty())
+    result.emplace_back(StringAttr::get(ctx, StringRef(varName)));
 
   lexResult = result;
   return success();
 }
 
-static LogicalResult parseDepParam(StringRef param, RPNParse& result)
+static LogicalResult parseDepParam(StringRef param, RPNParse& result, MLIRContext* ctx)
 {
   SmallVector<ParseTerm> lexedParam;
-  if (lexParam(param, lexedParam).failed())
+  if (lexParam(param, lexedParam, ctx).failed())
     return failure();
 
   std::stack<Op> operatorStack;
@@ -71,16 +78,19 @@ static LogicalResult parseDepParam(StringRef param, RPNParse& result)
   while (operatorStack.size())
   {
     outputParse.emplace_back(operatorStack.top());
+    operatorStack.pop();
   }
 
-  return failure();
+  result = outputParse;
+
+  return success();
 }
 
 
 LogicalResult expandParamToMLIR(StringRef param, Value& unifyWithOut, OpBuilder& builder, Location loc)
 {
   RPNParse parsedParam;
-  if (parseDepParam(param, parsedParam).failed())
+  if (parseDepParam(param, parsedParam, builder.getContext()).failed())
     return failure();
 
   // we generate MLIR to calculate the output of the param e.g.
@@ -96,10 +106,16 @@ LogicalResult expandParamToMLIR(StringRef param, Value& unifyWithOut, OpBuilder&
   {
     if (std::holds_alternative<TypeVar>(token))
     {
-      // place the dep param value into the op1 value
+      DependentBitVectorType typeForParam =
+        DependentBitVectorType::get(builder.getContext(), std::get<TypeVar>(token));
+
+      valueStack.emplace(DepGetParamOp::create(builder, loc, i64, typeForParam));
     }
     if (std::holds_alternative<Op>(token))
     {
+      if (valueStack.size() < 2)
+        return failure();
+
       Value op1 = valueStack.top();
       valueStack.pop();
       Value op2 = valueStack.top();
@@ -110,6 +126,8 @@ LogicalResult expandParamToMLIR(StringRef param, Value& unifyWithOut, OpBuilder&
 
   if (!(valueStack.size() == 1))
     return failure();
+
+  unifyWithOut = valueStack.top();
 
   return success();
 }

@@ -725,8 +725,10 @@ LogicalResult BitvectorConcatOp::createFact(OpBuilder& builder)
   Value lhsWidth = DepGetParamOp::create(builder, getLoc(), i64, getV1().getType());
   Value rhsWidth = DepGetParamOp::create(builder, getLoc(), i64, getV2().getType());
 
-  arith::AddIOp::create(builder, getLoc(), i64, lhsWidth, rhsWidth);
+  Value binder = arith::AddIOp::create(builder, getLoc(), i64, lhsWidth, rhsWidth);
 
+  DepBind::create(builder, getLoc(), getResult().getType(), binder);
+ 
 	return success();
 }
 
@@ -744,7 +746,7 @@ LogicalResult DepUnify::createFact(OpBuilder& builder)
 LogicalResult DepUnify::createCondition(OpBuilder& builder)
 {
   Type i64 = builder.getI64Type();
-  Value inputParam = DepGetParamOp::create(builder, getLoc(), i64, getOperand());
+  Value inputParam = DepGetParamOp::create(builder, getLoc(), i64, getIn().getType());
 
   Value outputParam;
   StringRef bitvectorParam = dyn_cast<DependentBitVectorType>(getResult().getType()).getWidth();

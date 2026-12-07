@@ -70,3 +70,4 @@ module
 // clean way to add instructions after an operation in a pass
 // how to constraint TypeAttr to BV type
 // putting stuff into "ensures" region necessary?
+// what's the protocol about unsigned ints and for loops?
