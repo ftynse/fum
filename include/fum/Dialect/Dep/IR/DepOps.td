@@ -244,7 +244,11 @@ def DepSumMakeOp : Dep_Op<"sum.make", [Pure]> {
   }];
   let arguments = (ins StrAttr:$case_name, Variadic<AnyType>:$fields);
   let results = (outs DepSumType:$result);
-  let hasCustomAssemblyFormat = 1;
+  let assemblyFormat = [{
+    custom<CaseName>($case_name) (`(` $fields^ `)`)? attr-dict
+    `:` qualified(type($result))
+    `` custom<CaseFieldTypes>(ref($case_name), ref(type($result)), type($fields))
+  }];
   let hasVerifier = 1;
 }
 
@@ -268,7 +272,10 @@ def DepSumSwitchOp : Dep_Op<"sum.switch", [
   }];
   let arguments = (ins DepSumType:$input, StrArrayAttr:$case_names);
   let successors = (successor VariadicSuccessor<AnySuccessor>:$destinations);
-  let hasCustomAssemblyFormat = 1;
+  let assemblyFormat = [{
+    $input `:` qualified(type($input)) `,`
+    custom<SwitchCases>($case_names, $destinations) attr-dict
+  }];
   let hasVerifier = 1;
   let extraClassDeclaration = [{
     /// Returns the successor of the cases that are not listed, or null.

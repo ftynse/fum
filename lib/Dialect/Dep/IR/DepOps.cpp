@@ -18,6 +18,22 @@
 using namespace mlir;
 using namespace mlir::dep;
 
+// Custom directives used by the generated parsers and printers of the sum
+// operations; they are defined next to those operations below.
+static ParseResult parseCaseName(OpAsmParser &parser, StringAttr &caseName);
+static void printCaseName(OpAsmPrinter &printer, Operation *op,
+                          StringAttr caseName);
+static ParseResult parseCaseFieldTypes(OpAsmParser &parser, StringAttr caseName,
+                                       Type type,
+                                       SmallVectorImpl<Type> &fieldTypes);
+static void printCaseFieldTypes(OpAsmPrinter &printer, Operation *op,
+                                StringAttr caseName, Type type,
+                                TypeRange fieldTypes);
+static ParseResult parseSwitchCases(OpAsmParser &parser, ArrayAttr &caseNames,
+                                    SmallVectorImpl<Block *> &destinations);
+static void printSwitchCases(OpAsmPrinter &printer, DepSumSwitchOp op,
+                             ArrayAttr caseNames, SuccessorRange destinations);
+
 #define GET_OP_CLASSES
 #include "fum/Dialect/Dep/IR/DepOps.cpp.inc"
 
@@ -769,40 +785,39 @@ LogicalResult DepTypeSumOp::verify() {
 // DepSumMakeOp
 //===----------------------------------------------------------------------===//
 
-/// Parses `case-name ( `(` fields `)` )? attr-dict `:` sum-type`; the operand
-/// types are the field types of the case.
-ParseResult DepSumMakeOp::parse(OpAsmParser &parser, OperationState &result) {
-  SMLoc loc = parser.getCurrentLocation();
-  StringRef caseName;
-  SmallVector<OpAsmParser::UnresolvedOperand> fields;
-  SumType type;
-  if (parser.parseKeyword(&caseName))
+/// Parses the case name of a sum as a bare keyword.
+static ParseResult parseCaseName(OpAsmParser &parser, StringAttr &caseName) {
+  StringRef name;
+  if (parser.parseKeyword(&name))
     return failure();
-  if (succeeded(parser.parseOptionalLParen()) &&
-      (parser.parseOperandList(fields) || parser.parseRParen()))
-    return failure();
-  if (parser.parseOptionalAttrDict(result.attributes) || parser.parseColon() ||
-      parser.parseType(type))
-    return failure();
-  std::optional<SmallVector<Type>> fieldTypes = type.getCaseFields(caseName);
-  if (!fieldTypes)
-    return parser.emitError(loc)
-           << "expects '" << caseName << "' to be a case of " << type;
-  if (parser.resolveOperands(fields, *fieldTypes, loc, result.operands))
-    return failure();
-  result.addAttribute(getCaseNameAttrName(result.name),
-                      parser.getBuilder().getStringAttr(caseName));
-  result.addTypes(type);
+  caseName = parser.getBuilder().getStringAttr(name);
   return success();
 }
 
-void DepSumMakeOp::print(OpAsmPrinter &printer) {
-  printer << ' ' << getCaseName();
-  if (!getFields().empty())
-    printer << '(' << getFields() << ')';
-  printer.printOptionalAttrDict((*this)->getAttrs(), {getCaseNameAttrName()});
-  printer << " : " << getType();
+static void printCaseName(OpAsmPrinter &printer, Operation *op,
+                          StringAttr caseName) {
+  printer << caseName.getValue();
 }
+
+/// Parses nothing: the field types are those of the case in the sum type.
+static ParseResult parseCaseFieldTypes(OpAsmParser &parser, StringAttr caseName,
+                                       Type type,
+                                       SmallVectorImpl<Type> &fieldTypes) {
+  SumType sumType = cast<SumType>(type);
+  std::optional<SmallVector<Type>> caseFields =
+      sumType.getCaseFields(caseName.getValue());
+  if (!caseFields)
+    return parser.emitError(parser.getNameLoc())
+           << "expects '" << caseName.getValue() << "' to be a case of "
+           << sumType;
+  llvm::append_range(fieldTypes, *caseFields);
+  return success();
+}
+
+/// Prints nothing: the field types are implied by the sum type.
+static void printCaseFieldTypes(OpAsmPrinter &printer, Operation *op,
+                                StringAttr caseName, Type type,
+                                TypeRange fieldTypes) {}
 
 /// Verifies that the case exists and that the operands are its fields.
 LogicalResult DepSumMakeOp::verify() {
@@ -821,12 +836,11 @@ LogicalResult DepSumMakeOp::verify() {
 // DepSumSwitchOp
 //===----------------------------------------------------------------------===//
 
-/// Parses `%input : sum-type, [ (default: ^dest ,)? case: ^dest, ... ]`.
-ParseResult DepSumSwitchOp::parse(OpAsmParser &parser, OperationState &result) {
-  OpAsmParser::UnresolvedOperand input;
-  SumType inputType;
+/// Parses `[ (default: ^dest ,)? case: ^dest, ... ]`. The default successor,
+/// if any, is stored after the successors of the listed cases.
+static ParseResult parseSwitchCases(OpAsmParser &parser, ArrayAttr &caseNames,
+                                    SmallVectorImpl<Block *> &destinations) {
   SmallVector<Attribute> names;
-  SmallVector<Block *> destinations;
   Block *defaultDestination = nullptr;
   auto parseCase = [&]() -> ParseResult {
     SMLoc loc = parser.getCurrentLocation();
@@ -845,24 +859,17 @@ ParseResult DepSumSwitchOp::parse(OpAsmParser &parser, OperationState &result) {
     }
     return success();
   };
-  if (parser.parseOperand(input) || parser.parseColon() ||
-      parser.parseType(inputType) ||
-      parser.resolveOperand(input, inputType, result.operands) ||
-      parser.parseComma() ||
-      parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Square,
-                                     parseCase) ||
-      parser.parseOptionalAttrDict(result.attributes))
+  if (parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Square, parseCase))
     return failure();
   if (defaultDestination)
     destinations.push_back(defaultDestination);
-  result.addAttribute(getCaseNamesAttrName(result.name),
-                      parser.getBuilder().getArrayAttr(names));
-  result.addSuccessors(destinations);
+  caseNames = parser.getBuilder().getArrayAttr(names);
   return success();
 }
 
-void DepSumSwitchOp::print(OpAsmPrinter &printer) {
-  printer << ' ' << getInput() << " : " << getInput().getType() << ", [";
+static void printSwitchCases(OpAsmPrinter &printer, DepSumSwitchOp op,
+                             ArrayAttr caseNames, SuccessorRange destinations) {
+  printer << '[';
   printer.increaseIndent();
   auto printCase = [&](StringRef name, Block *destination, bool last) {
     printer.printNewline();
@@ -871,16 +878,15 @@ void DepSumSwitchOp::print(OpAsmPrinter &printer) {
     if (!last)
       printer << ',';
   };
-  size_t count = getCaseNames().size();
-  if (Block *defaultDestination = getDefaultDestination())
+  size_t count = caseNames.size();
+  if (Block *defaultDestination = op.getDefaultDestination())
     printCase("default", defaultDestination, count == 0);
   for (auto [index, name] :
-       llvm::enumerate(getCaseNames().getAsValueRange<StringAttr>()))
-    printCase(name, getDestinations()[index], index + 1 == count);
+       llvm::enumerate(caseNames.getAsValueRange<StringAttr>()))
+    printCase(name, destinations[index], index + 1 == count);
   printer.decreaseIndent();
   printer.printNewline();
   printer << ']';
-  printer.printOptionalAttrDict((*this)->getAttrs(), {getCaseNamesAttrName()});
 }
 
 Block *DepSumSwitchOp::getDefaultDestination() {
