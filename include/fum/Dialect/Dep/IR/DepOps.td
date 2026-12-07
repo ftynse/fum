@@ -195,13 +195,13 @@ def DepTypeSumOp : Dep_Op<"type.sum", [Pure]> {
     values of the types it is constructed from. In imperative languages, this
     can be understood as a tagged union.
 
-    The cases may optionally have distinct names, provided in an attribute
-    co-indexed with the list of subtypes. A case without a payload has the
-    type `none`.
+    Every case has a name, distinct from the names of the other cases,
+    provided in an attribute co-indexed with the list of subtypes. A case
+    without a payload has the type `none`.
   }];
   let arguments = (ins
     Variadic<DepTypeType>:$subtypes,
-    OptionalAttr<StrArrayAttr>:$names
+    StrArrayAttr:$names
   );
   let results = (outs
     DepTypeType:$result
@@ -217,8 +217,8 @@ def DepTypeProductOp : Dep_Op<"type.product", [Pure]> {
     combination (a cartesian product) of the values of its subtypes. In
     imperative languages, this can be seen as a tuple.
 
-    The type may optionally have names for its elements, provided in an
-    attribute co-indexed with the list of subtypes.
+    The type may optionally have distinct names for its elements, provided in
+    an attribute co-indexed with the list of subtypes.
   }];
   let arguments = (ins
     Variadic<DepTypeType>:$subtypes,

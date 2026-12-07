@@ -730,12 +730,19 @@ static void printSubtypes(OpAsmPrinter &printer, Operation *op) {
   printer.printOptionalAttrDictWithKeyword(op->getAttrs(), {"names"});
 }
 
-/// Verifies that `names`, if present, has one entry per subtype.
+/// Verifies that `names`, if present, has one distinct entry per subtype.
 static LogicalResult verifySubtypeNames(Operation *op, ArrayAttr names,
                                         size_t subtypeCount) {
-  if (names && names.size() != subtypeCount)
+  if (!names)
+    return success();
+  if (names.size() != subtypeCount)
     return op->emitOpError() << "expects 'names' to have " << subtypeCount
                              << " entries, but got " << names.size();
+  llvm::SmallDenseSet<StringRef> seen;
+  for (StringRef name : names.getAsValueRange<StringAttr>())
+    if (!seen.insert(name).second)
+      return op->emitOpError()
+             << "expects distinct names, got '" << name << "' twice";
   return success();
 }
 
@@ -763,22 +770,11 @@ LogicalResult DepTypeProductOp::verify() {
                             getSubtypes().size());
 }
 
-/// Verifies that the sum is in a type constructor and that its case names, if
-/// any, are distinct and one per subtype.
 LogicalResult DepTypeSumOp::verify() {
-  if (failed(verifyInsideTypeConstructor(getOperation())) ||
-      failed(verifySubtypeNames(getOperation(), getNamesAttr(),
-                                getSubtypes().size())))
+  if (failed(verifyInsideTypeConstructor(getOperation())))
     return failure();
-  ArrayAttr names = getNamesAttr();
-  if (!names)
-    return success();
-  llvm::SmallDenseSet<StringRef> seen;
-  for (StringRef name : names.getAsValueRange<StringAttr>())
-    if (!seen.insert(name).second)
-      return emitOpError() << "expects distinct case names, got '" << name
-                           << "' twice";
-  return success();
+  return verifySubtypeNames(getOperation(), getNamesAttr(),
+                            getSubtypes().size());
 }
 
 //===----------------------------------------------------------------------===//

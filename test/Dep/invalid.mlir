@@ -393,7 +393,9 @@ func.func @type_outside_constructor() {
 func.func @type_sum_outside_constructor() {
   %element = "test.type"() : () -> !dep.type
   // expected-error @below {{must appear inside a dep.type.constructor operation}}
-  %sum = dep.type.sum %element
+  %sum = dep.type.sum {
+    "a": %element
+  }
   return
 }
 
@@ -432,12 +434,27 @@ binds {
 }
 {
   %none = dep.type none
-  // expected-error @below {{expects distinct case names, got 'a_err' twice}}
+  // expected-error @below {{expects distinct names, got 'a_err' twice}}
   %sum = dep.type.sum {
     "a_err": %none,
     "a_err": %none
   }
   dep.yield %sum : !dep.type
+}
+
+// -----
+
+dep.type.constructor @product_duplicate_names()
+binds {
+}
+{
+  %none = dep.type none
+  // expected-error @below {{expects distinct names, got 'x' twice}}
+  %product = dep.type.product {
+    "x": %none,
+    "x": %none
+  }
+  dep.yield %product : !dep.type
 }
 
 // -----
