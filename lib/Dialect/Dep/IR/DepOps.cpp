@@ -134,49 +134,6 @@ static LogicalResult verifyYieldedValueTypes(Region &body,
   return success();
 }
 
-// Parses a `binds` clause of a binder operation:
-//
-//   binds ::= `binds` `{` bind-list `}`
-//   bind-list ::= *comma separated list of* (ssa-value `->` attr)
-//
-// Uses `lookupBinding` to find the position to use in the `binds`
-// attribute based on the parsed SSA name. Populates `result` with
-// the `binds` attribute.
-static ParseResult
-parseBindsClause(OpAsmParser &parser, OperationState &result,
-                 function_ref<std::optional<int64_t>(StringRef)> lookupBinding,
-                 StringRef bindableDescription) {
-  SmallVector<OpAsmParser::UnresolvedOperand> boundValues;
-  SmallVector<Attribute> boundParams;
-  auto parseBinding = [&]() -> ParseResult {
-    if (parser.parseOperand(boundValues.emplace_back(),
-                            /*allowResultNumber=*/false) ||
-        parser.parseArrow() ||
-        parser.parseAttribute(boundParams.emplace_back()))
-      return failure();
-    return success();
-  };
-  if (parser.parseKeyword("binds") ||
-      parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Braces,
-                                     parseBinding))
-    return failure();
-
-  Builder builder = parser.getBuilder();
-  SmallVector<Attribute> binds;
-  binds.reserve(boundParams.size());
-  for (auto &&[boundValue, boundParam] : llvm::zip(boundValues, boundParams)) {
-    std::optional<int64_t> position = lookupBinding(boundValue.name);
-    if (!position)
-      return parser.emitError(boundValue.location)
-             << "attempting to bind a value that is not "
-             << bindableDescription;
-    binds.push_back(builder.getArrayAttr(
-        {builder.getI32IntegerAttr(*position), boundParam}));
-  }
-  result.addAttribute("binds", builder.getArrayAttr(binds));
-  return success();
-}
-
 // Parses optional requires/ensures/body regions of a binder operation.
 //
 //   regions ::= (`requires` region)? (`ensures` region)? region?
@@ -245,110 +202,6 @@ static void printBinderAuxRegions(OpAsmPrinter &printer, Region &requires,
   }
 }
 
-/*
-SmallVector<std::pair<Value, Attribute>> DepBindOp::getBindings() {
-  SmallVector<std::pair<Value, Attribute>> result;
-  for (auto binding : getBinds().getAsValueRange<ArrayAttr>()) {
-    int64_t position = cast<IntegerAttr>(binding[0]).getInt();
-    result.emplace_back(getOperand(position), binding[1]);
-  }
-  return result;
-}
-
-LogicalResult DepBindOp::verify() {
-  if (failed(verifyDepBinderOp(*this)))
-    return failure();
-  if (failed(verifyYieldedValueTypes(getBody(), getResultTypes(),
-                                     "dep.bind result types")))
-    return failure();
-  return verifyDepBinderAuxRegions(*this, getOperandTypes());
-}
-
-ParseResult DepBindOp::parse(OpAsmParser &parser, OperationState &result) {
-  SmallVector<OpAsmParser::UnresolvedOperand> operands;
-  SmallVector<Type> operandTypes;
-  auto parseOperandAndType = [&]() -> ParseResult {
-    if (parser.parseOperand(operands.emplace_back(),
-                            /*allowResultNumber=*//*false) ||
-        parser.parseColonType(operandTypes.emplace_back()))
-      return failure();
-    return success();
-  };
-  if (parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Paren,
-                                     parseOperandAndType))
-    return failure();
-
-  SmallVector<Type> resultTypes;
-  if (parser.parseOptionalArrowTypeList(resultTypes))
-    return failure();
-  result.addTypes(resultTypes);
-
-  if (failed(parser.parseOptionalAttrDictWithKeyword(result.attributes)))
-    return failure();
-
-  if (failed(parseBindsClause(
-          parser, result,
-          [&](StringRef name) -> std::optional<int64_t> {
-            for (auto &&[i, operand] : llvm::enumerate(operands))
-              if (name == operand.name)
-                return i;
-            return std::nullopt;
-          },
-          "an operand")))
-    return failure();
-
-  if (parser.resolveOperands(operands, operandTypes,
-                             parser.getCurrentLocation(), result.operands))
-    return failure();
-
-  return parseBinderRegions(parser, result);
-}
-
-void DepBindOp::print(OpAsmPrinter &printer) {
-  printer << " (";
-  llvm::interleaveComma(llvm::zip(getOperands(), getOperandTypes()),
-                        printer.getStream(),
-                        [&](std::tuple<Value, Type> operandAndType) {
-                          auto &&[operand, type] = operandAndType;
-                          printer.printOperand(operand);
-                          printer << ": ";
-                          printer.printType(type);
-                        });
-  printer << ')';
-  printer.printArrowTypeList(getResultTypes());
-
-  printer.printNewline();
-  printer.printOptionalAttrDictWithKeyword(getOperation()->getAttrs(),
-                                           {getBindsAttrName().getValue()});
-
-  auto bindings = getBindings();
-  printBindsClause(printer, bindings,
-                   [&](const std::pair<Value, Attribute> &bind) {
-                     auto &&[value, param] = bind;
-                     printer.printOperand(value);
-                     printer << " -> " << param;
-                   });
-  printBinderAuxRegions(printer, getRequires(), getEnsures());
-  if (!getBody().empty())
-    printer.printRegion(getBody());
-}
-*/
-
-/*
-SmallVector<std::pair<Value, Attribute>> DepFuncOp::getBindings() {
-  if (getBody().empty())
-    return {};
-
-  SmallVector<std::pair<Value, Attribute>> result;
-  for (auto binding : getBinds().getAsValueRange<ArrayAttr>()) {
-    int64_t position = cast<IntegerAttr>(binding[0]).getInt();
-    Value value = getBody().front().getArgument(position);
-    result.emplace_back(value, binding[1]);
-  }
-  return result;
-}
-*/
-
 LogicalResult DepFuncOp::verify() {
   //if (failed(verifyDepBinderOp(*this)))
   // return failure();
@@ -404,18 +257,6 @@ ParseResult DepFuncOp::parse(OpAsmParser &parser, OperationState &result) {
   if (failed(parser.parseOptionalAttrDictWithKeyword(result.attributes)))
     return failure();
 
-  /*
-  if (failed(parseBindsClause(
-          parser, result,
-          [&](StringRef name) -> std::optional<int64_t> {
-            for (auto &&[i, argument] : llvm::enumerate(bodyArguments))
-              if (name == argument.ssaName.name)
-                return i;
-            return std::nullopt;
-          },
-          "a function argument")))
-    return failure();*/
-
   return parseBinderRegions(parser, result, bodyArguments);
 }
 
@@ -448,23 +289,7 @@ void DepFuncOp::print(OpAsmPrinter &printer) {
       {getSymNameAttrName().getValue(), getSymVisibilityAttrName().getValue(),
        getFunctionTypeAttrName().getValue()/*, getBindsAttrName().getValue()*/});
 
-  /*
-  if (!getBody().empty()) {
-    auto bindings = getBindings();
-    printBindsClause(printer, bindings,
-                     [&](const std::pair<Value, Attribute> &bind) {
-                       auto &&[value, param] = bind;
-                       printer.printOperand(value);
-                       printer << " -> " << param;
-                     });
-  } else {
-    printBindsClause(printer, getBinds(), [&](const Attribute &bind) {
-      ArrayAttr binding = cast<ArrayAttr>(bind);
-      printer << "%arg" << cast<IntegerAttr>(binding[0]).getInt();
-      printer << " -> " << binding[1];
-    });
-  }
-  printBinderAuxRegions(printer, getRequires(), getEnsures());*/
+  printBinderAuxRegions(printer, getRequires(), getEnsures());
   if (!getBody().empty()) {
     printer.printRegion(getBody(), /*printEntryBlockArgs=*/false);
   }
@@ -494,17 +319,6 @@ ParseResult DepTypeConstructorOp::parse(OpAsmParser &parser,
   result.addAttribute("input_types", builder.getArrayAttr(inputTypes));
 
   if (parser.parseOptionalAttrDictWithKeyword(result.attributes))
-    return failure();
-
-  if (failed(parseBindsClause(
-          parser, result,
-          [&](StringRef name) -> std::optional<int64_t> {
-            for (auto &&[i, argument] : llvm::enumerate(arguments))
-              if (name == argument.ssaName.name)
-                return i;
-            return std::nullopt;
-          },
-          "a type constructor argument")))
     return failure();
 
   Region *

@@ -21,8 +21,7 @@ include "mlir/IR/SymbolInterfaces.td"
 
 def DepFuncOp : Dep_Op<"func", [
     SymbolName,
-    SymbolVisibility,
-    DeclareOpInterfaceMethods<DepBinderOpInterface>]> {
+    SymbolVisibility]> {
   let summary = "Function accepting dependent types";
   let description = [{
     Represents a function operating on dependent types and serving as a scope
@@ -113,8 +112,7 @@ def DepGetParamOp : Dep_Op<"get_param", [Pure]> {
 def DepTypeConstructorOp : Dep_Op<"type.constructor", [
     SymbolName,
     SymbolVisibility,
-    Symbol,
-    DeclareOpInterfaceMethods<DepBinderOpInterface>]> {
+    Symbol]> {
   let summary = "Constructor for types";
   let description = [{
     Creates an instance of a type with specified parameters allowing for
