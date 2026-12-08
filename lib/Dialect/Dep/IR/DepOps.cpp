@@ -909,7 +909,7 @@ LogicalResult DepSumSwitchOp::verify() {
                            << inputType;
     if (!listed.insert(name).second)
       return emitOpError() << "expects case '" << name << "' to be listed once";
-    if (getDestinations()[index]->getArgumentTypes() != TypeRange(*fieldTypes))
+    if (getDestinations()[index]->getArgumentTypes() != *fieldTypes)
       return emitOpError() << "expects the successor of case '" << name
                            << "' to take arguments of types (" << *fieldTypes
                            << ")";
