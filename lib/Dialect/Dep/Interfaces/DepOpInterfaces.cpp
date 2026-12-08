@@ -11,6 +11,7 @@
 #include "mlir/IR/OpImplementation.h"
 #include "mlir/IR/SymbolTable.h"
 
+#include "fum/Dialect/Dep/IR/DepOps.h"
 #include "fum/Dialect/Dep/Interfaces/DepOpInterfaces.cpp.inc"
 
 using namespace mlir;
@@ -43,8 +44,8 @@ LogicalResult mlir::dep::verifyTypesInOps(
   };
 
   WalkResult walkResult = root->walk<WalkOrder::PreOrder>([&](Operation *op) {
-    // Don't enter ops with this interface, they will be visited separately.
-    if (isa<dep::DepBinderOpInterface>(op) && op != root)
+    // Don't enter function or constructor ops, they will be visited separately.
+    if ((isa<dep::DepFuncOp>(op) || isa<dep::DepTypeConstructorOp>(op)) && op != root)
       return WalkResult::skip();
 
     for (Type t : op->getOperandTypes()) {
@@ -81,28 +82,12 @@ LogicalResult mlir::dep::verifyTypesInOps(
 /// Emits errors if dependent types are used within the region have all their
 /// parameters bound.
 LogicalResult mlir::dep::verifyDependentTypeUsage(Operation *root) {
-  DenseSet<Attribute> boundTypeParams;
-  for (Operation *op = root; op != nullptr; op = op->getParentOp()) {
-    auto iface = dyn_cast<DepBinderOpInterface>(op);
-    if (!iface)
-      continue;
-
-    boundTypeParams.insert_range(llvm::make_second_range(iface.getBindings()));
-  }
-
   auto checkTypeSingle = [&](Operation *owner, Location loc,
                              Type type) -> LogicalResult {
     auto depType = dyn_cast<DepTypeInterface>(type);
     if (!depType)
       return success();
 
-    for (Attribute attr : depType.getParams()) {
-      if (!boundTypeParams.contains(attr)) {
-        return emitError(loc)
-               << "dependent type " << type << " uses type parameter " << attr
-               << " not bound to a value";
-      }
-    }
     for (SymbolRefAttr symbol : depType.getReferencedSymbols()) {
       if (!SymbolTable::lookupNearestSymbolFrom(owner, symbol)) {
         return emitError(loc) << "dependent type " << type
@@ -113,18 +98,4 @@ LogicalResult mlir::dep::verifyDependentTypeUsage(Operation *root) {
   };
 
   return verifyTypesInOps(checkTypeSingle, root);
-}
-
-Attribute dep::DepBinderOpInterface::getBoundParam(Value value) {
-  for (auto [v, param] : getBindings())
-    if (v == value)
-      return param;
-  return Attribute();
-}
-
-Value dep::DepBinderOpInterface::getBoundValue(Attribute param) {
-  for (auto [value, p] : getBindings())
-    if (p == param)
-      return value;
-  return Value();
 }
