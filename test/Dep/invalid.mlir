@@ -516,10 +516,22 @@ func.func @sum_switch_not_exhaustive(%s: !dep.sum<a, b>) {
 func.func @sum_switch_useless_default(%s: !dep.sum<a>) {
   // expected-error @below {{expects the default case to handle at least one case}}
   dep.sum.switch %s : !dep.sum<a>, [
-    default: ^a,
     a: ^a
-  ]
+  ] default ^a
 ^a:
+  return
+}
+
+// -----
+
+func.func @sum_switch_default_with_arguments(%s: !dep.sum<a, b>) {
+  // expected-error @below {{expects the default successor to take no arguments}}
+  dep.sum.switch %s : !dep.sum<a, b>, [
+    a: ^a
+  ] default ^b
+^a:
+  return
+^b(%x: i32):
   return
 }
 

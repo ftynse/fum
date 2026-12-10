@@ -360,17 +360,34 @@ func.func @sum_make(%x: i32) -> (!dep.sum<a, b(i32)>, !dep.sum<a, b(i32)>) {
 
 // CHECK-LABEL: func.func @sum_switch
 // CHECK: dep.sum.switch %{{.*}} : !dep.sum<a, b(i32), c>, [
-// CHECK-NEXT: default: ^[[OTHER:.*]],
 // CHECK-NEXT: b: ^[[B:.*]]
-// CHECK-NEXT: ]
+// CHECK-NEXT: ] default ^[[OTHER:.*]]
 // CHECK: ^[[B]](%{{.*}}: i32):
 // CHECK: ^[[OTHER]]:
 func.func @sum_switch(%s: !dep.sum<a, b(i32), c>) -> i32 {
   dep.sum.switch %s : !dep.sum<a, b(i32), c>, [
-    default: ^other,
     b: ^b
-  ]
+  ] default ^other
 ^b(%x: i32):
+  return %x : i32
+^other:
+  %zero = arith.constant 0 : i32
+  return %zero : i32
+}
+
+// A case may be named `default`: inside the brackets every name is a case.
+// CHECK-LABEL: func.func @sum_switch_case_named_default
+// CHECK: dep.sum.switch %{{.*}} : !dep.sum<default(i32), other>, [
+// CHECK-NEXT: default: ^[[CASE:.*]]
+// CHECK-NEXT: ] default ^[[OTHER:.*]]
+// CHECK: ^[[CASE]](%{{.*}}: i32):
+// CHECK: ^[[OTHER]]:
+func.func @sum_switch_case_named_default(%s: !dep.sum<default(i32), other>)
+    -> i32 {
+  dep.sum.switch %s : !dep.sum<default(i32), other>, [
+    default: ^case
+  ] default ^other
+^case(%x: i32):
   return %x : i32
 ^other:
   %zero = arith.constant 0 : i32

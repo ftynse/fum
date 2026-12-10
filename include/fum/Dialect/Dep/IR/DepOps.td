@@ -260,14 +260,13 @@ def DepSumSwitchOp : Dep_Op<"sum.switch", [
   let description = [{
     Branches to the successor of the case that the input holds, with the
     fields of the case as arguments. Without `default`, every case is listed.
-    With `default`, written first, at least one case is not listed, and the
-    `default` successor takes no arguments.
+    With `default`, written after the cases, at least one case is not listed,
+    and the `default` successor takes no arguments.
 
     ```mlir
     dep.sum.switch %shape : !dep.sum<circle(f32), point, rectangle(f32, f32)>, [
-      default: ^other,
       circle: ^circle
-    ]
+    ] default ^other
     ```
   }];
   let arguments = (ins DepSumType:$input, StrArrayAttr:$case_names);

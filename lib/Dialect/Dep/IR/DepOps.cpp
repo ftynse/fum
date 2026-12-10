@@ -832,33 +832,24 @@ LogicalResult DepSumMakeOp::verify() {
 // DepSumSwitchOp
 //===----------------------------------------------------------------------===//
 
-/// Parses `[ (default: ^dest ,)? case: ^dest, ... ]`. The default successor,
-/// if any, is stored after the successors of the listed cases.
+/// Parses `[ case: ^dest, ... ] (default ^dest)?`. The default successor, if
+/// any, is stored after the successors of the listed cases.
 static ParseResult parseSwitchCases(OpAsmParser &parser, ArrayAttr &caseNames,
                                     SmallVectorImpl<Block *> &destinations) {
   SmallVector<Attribute> names;
-  Block *defaultDestination = nullptr;
   auto parseCase = [&]() -> ParseResult {
-    SMLoc loc = parser.getCurrentLocation();
     StringRef name;
-    Block *destination;
     if (parser.parseKeyword(&name) || parser.parseColon() ||
-        parser.parseSuccessor(destination))
+        parser.parseSuccessor(destinations.emplace_back()))
       return failure();
-    if (name != "default") {
-      names.push_back(parser.getBuilder().getStringAttr(name));
-      destinations.push_back(destination);
-    } else if (names.empty() && !defaultDestination) {
-      defaultDestination = destination;
-    } else {
-      return parser.emitError(loc, "expected the default case first");
-    }
+    names.push_back(parser.getBuilder().getStringAttr(name));
     return success();
   };
   if (parser.parseCommaSeparatedList(OpAsmParser::Delimiter::Square, parseCase))
     return failure();
-  if (defaultDestination)
-    destinations.push_back(defaultDestination);
+  if (succeeded(parser.parseOptionalKeyword("default")) &&
+      parser.parseSuccessor(destinations.emplace_back()))
+    return failure();
   caseNames = parser.getBuilder().getArrayAttr(names);
   return success();
 }
@@ -875,14 +866,16 @@ static void printSwitchCases(OpAsmPrinter &printer, DepSumSwitchOp op,
       printer << ',';
   };
   size_t count = caseNames.size();
-  if (Block *defaultDestination = op.getDefaultDestination())
-    printCase("default", defaultDestination, count == 0);
   for (auto [index, name] :
        llvm::enumerate(caseNames.getAsValueRange<StringAttr>()))
     printCase(name, destinations[index], index + 1 == count);
   printer.decreaseIndent();
   printer.printNewline();
   printer << ']';
+  if (Block *defaultDestination = op.getDefaultDestination()) {
+    printer << " default ";
+    printer.printSuccessor(defaultDestination);
+  }
 }
 
 Block *DepSumSwitchOp::getDefaultDestination() {
@@ -921,6 +914,9 @@ LogicalResult DepSumSwitchOp::verify() {
   if (getDefaultDestination() && exhaustive)
     return emitOpError() << "expects the default case to handle at least one "
                             "case";
+  if (getDefaultDestination() && getDefaultDestination()->getNumArguments())
+    return emitOpError() << "expects the default successor to take no "
+                            "arguments";
   return success();
 }
 
@@ -928,5 +924,6 @@ LogicalResult DepSumSwitchOp::verify() {
 /// operands.
 SuccessorOperands DepSumSwitchOp::getSuccessorOperands(unsigned index) {
   return SuccessorOperands(getDestinations()[index]->getNumArguments(),
-                           MutableOperandRange(getOperation(), 1, 0));
+                           MutableOperandRange(getOperation(), /*start=*/1,
+                                               /*length=*/0));
 }
