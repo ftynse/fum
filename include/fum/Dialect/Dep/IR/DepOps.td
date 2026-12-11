@@ -246,8 +246,7 @@ def DepSumMakeOp : Dep_Op<"sum.make", [Pure]> {
   let results = (outs DepSumType:$result);
   let assemblyFormat = [{
     custom<CaseName>($case_name) (`(` $fields^ `)`)? attr-dict
-    `:` qualified(type($result))
-    `` custom<CaseFieldTypes>(ref($case_name), ref(type($result)), type($fields))
+    `:` custom<SumCaseTypes>(ref($case_name), type($result), type($fields))
   }];
   let hasVerifier = 1;
 }

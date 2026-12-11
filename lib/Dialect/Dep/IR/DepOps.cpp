@@ -23,12 +23,12 @@ using namespace mlir::dep;
 static ParseResult parseCaseName(OpAsmParser &parser, StringAttr &caseName);
 static void printCaseName(OpAsmPrinter &printer, Operation *op,
                           StringAttr caseName);
-static ParseResult parseCaseFieldTypes(OpAsmParser &parser, StringAttr caseName,
-                                       Type type,
-                                       SmallVectorImpl<Type> &fieldTypes);
-static void printCaseFieldTypes(OpAsmPrinter &printer, Operation *op,
-                                StringAttr caseName, Type type,
-                                TypeRange fieldTypes);
+static ParseResult parseSumCaseTypes(OpAsmParser &parser, StringAttr caseName,
+                                     Type &type,
+                                     SmallVectorImpl<Type> &fieldTypes);
+static void printSumCaseTypes(OpAsmPrinter &printer, Operation *op,
+                              StringAttr caseName, Type type,
+                              TypeRange fieldTypes);
 static ParseResult parseSwitchCases(OpAsmParser &parser, ArrayAttr &caseNames,
                                     SmallVectorImpl<Block *> &destinations);
 static void printSwitchCases(OpAsmPrinter &printer, DepSumSwitchOp op,
@@ -795,11 +795,14 @@ static void printCaseName(OpAsmPrinter &printer, Operation *op,
   printer << caseName.getValue();
 }
 
-/// Parses nothing: the field types are those of the case in the sum type.
-static ParseResult parseCaseFieldTypes(OpAsmParser &parser, StringAttr caseName,
-                                       Type type,
-                                       SmallVectorImpl<Type> &fieldTypes) {
-  SumType sumType = cast<SumType>(type);
+/// Parses the sum type and resolves the field types to those of the case.
+static ParseResult parseSumCaseTypes(OpAsmParser &parser, StringAttr caseName,
+                                     Type &type,
+                                     SmallVectorImpl<Type> &fieldTypes) {
+  SumType sumType;
+  if (parser.parseType(sumType))
+    return failure();
+  type = sumType;
   std::optional<SmallVector<Type>> caseFields =
       sumType.getCaseFields(caseName.getValue());
   if (!caseFields)
@@ -810,10 +813,12 @@ static ParseResult parseCaseFieldTypes(OpAsmParser &parser, StringAttr caseName,
   return success();
 }
 
-/// Prints nothing: the field types are implied by the sum type.
-static void printCaseFieldTypes(OpAsmPrinter &printer, Operation *op,
-                                StringAttr caseName, Type type,
-                                TypeRange fieldTypes) {}
+/// Prints the sum type only, as it implies the field types.
+static void printSumCaseTypes(OpAsmPrinter &printer, Operation *op,
+                              StringAttr caseName, Type type,
+                              TypeRange fieldTypes) {
+  printer << type;
+}
 
 /// Verifies that the case exists and that the operands are its fields.
 LogicalResult DepSumMakeOp::verify() {
