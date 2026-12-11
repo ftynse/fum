@@ -91,6 +91,10 @@ def DepSumType : TypeDef<Dep_Dialect, "Sum"> {
     /// Returns the field types of the case named `name`, if there is one.
     std::optional<::llvm::SmallVector<::mlir::Type>>
     getCaseFields(::llvm::StringRef name) const;
+    /// Returns the field types of the case named `name`, if there is one.
+    /// Prefer this overload when the name is already an attribute.
+    std::optional<::llvm::SmallVector<::mlir::Type>>
+    getCaseFields(::mlir::StringAttr name) const;
   }];
 }
 

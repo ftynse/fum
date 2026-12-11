@@ -128,9 +128,17 @@ LogicalResult SumType::verify(function_ref<InFlightDiagnostic()> emitError,
   return success();
 }
 
-std::optional<SmallVector<Type>> SumType::getCaseFields(StringRef name) const {
-  ArrayAttr fields = getCases().getAs<ArrayAttr>(name);
+/// Returns the types in `fields`, or none if there is no such case.
+static std::optional<SmallVector<Type>> getFieldTypes(ArrayAttr fields) {
   if (!fields)
     return std::nullopt;
   return llvm::to_vector(fields.getAsValueRange<TypeAttr>());
+}
+
+std::optional<SmallVector<Type>> SumType::getCaseFields(StringRef name) const {
+  return getFieldTypes(getCases().getAs<ArrayAttr>(name));
+}
+
+std::optional<SmallVector<Type>> SumType::getCaseFields(StringAttr name) const {
+  return getFieldTypes(getCases().getAs<ArrayAttr>(name));
 }

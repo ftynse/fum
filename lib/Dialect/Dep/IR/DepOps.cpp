@@ -803,8 +803,7 @@ static ParseResult parseSumCaseTypes(OpAsmParser &parser, StringAttr caseName,
   if (parser.parseType(sumType))
     return failure();
   type = sumType;
-  std::optional<SmallVector<Type>> caseFields =
-      sumType.getCaseFields(caseName.getValue());
+  std::optional<SmallVector<Type>> caseFields = sumType.getCaseFields(caseName);
   if (!caseFields)
     return parser.emitError(parser.getNameLoc())
            << "expects '" << caseName.getValue() << "' to be a case of "
@@ -823,7 +822,7 @@ static void printSumCaseTypes(OpAsmPrinter &printer, Operation *op,
 /// Verifies that the case exists and that the operands are its fields.
 LogicalResult DepSumConstructOp::verify() {
   std::optional<SmallVector<Type>> fieldTypes =
-      getType().getCaseFields(getCaseName());
+      getType().getCaseFields(getCaseNameAttr());
   if (!fieldTypes)
     return emitOpError() << "expects '" << getCaseName() << "' to be a case of "
                          << getType();
@@ -898,17 +897,19 @@ LogicalResult DepSumSwitchOp::verify() {
       getDestinations().size() != count + 1)
     return emitOpError() << "expects one successor per case and at most one "
                             "default successor";
-  llvm::SmallDenseSet<StringRef> listed;
+  llvm::SmallDenseSet<StringAttr> listed;
   for (auto [index, name] :
-       llvm::enumerate(getCaseNames().getAsValueRange<StringAttr>())) {
+       llvm::enumerate(getCaseNames().getAsRange<StringAttr>())) {
     std::optional<SmallVector<Type>> fieldTypes = inputType.getCaseFields(name);
     if (!fieldTypes)
-      return emitOpError() << "expects '" << name << "' to be a case of "
-                           << inputType;
+      return emitOpError() << "expects '" << name.getValue()
+                           << "' to be a case of " << inputType;
     if (!listed.insert(name).second)
-      return emitOpError() << "expects case '" << name << "' to be listed once";
+      return emitOpError() << "expects case '" << name.getValue()
+                           << "' to be listed once";
     if (getDestinations()[index]->getArgumentTypes() != *fieldTypes)
-      return emitOpError() << "expects the successor of case '" << name
+      return emitOpError() << "expects the successor of case '"
+                           << name.getValue()
                            << "' to take arguments of types (" << *fieldTypes
                            << ")";
   }
