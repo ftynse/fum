@@ -778,7 +778,7 @@ LogicalResult DepTypeSumOp::verify() {
 }
 
 //===----------------------------------------------------------------------===//
-// DepSumMakeOp
+// DepSumConstructOp
 //===----------------------------------------------------------------------===//
 
 /// Parses the case name of a sum as a bare keyword.
@@ -821,7 +821,7 @@ static void printSumCaseTypes(OpAsmPrinter &printer, Operation *op,
 }
 
 /// Verifies that the case exists and that the operands are its fields.
-LogicalResult DepSumMakeOp::verify() {
+LogicalResult DepSumConstructOp::verify() {
   std::optional<SmallVector<Type>> fieldTypes =
       getType().getCaseFields(getCaseName());
   if (!fieldTypes)

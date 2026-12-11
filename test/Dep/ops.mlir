@@ -349,12 +349,12 @@ requires {
 // CHECK-SAME: !dep.sum<a>, !dep.sum<a, b(i32, f32)>
 func.func private @sum_types(!dep.sum<a>, !dep.sum<b(i32, f32), a>)
 
-// CHECK-LABEL: func.func @sum_make
-// CHECK: dep.sum.make a : !dep.sum<a, b(i32)>
-// CHECK: dep.sum.make b(%{{.*}}) : !dep.sum<a, b(i32)>
-func.func @sum_make(%x: i32) -> (!dep.sum<a, b(i32)>, !dep.sum<a, b(i32)>) {
-  %a = dep.sum.make a : !dep.sum<a, b(i32)>
-  %b = dep.sum.make b(%x) : !dep.sum<a, b(i32)>
+// CHECK-LABEL: func.func @sum_construct
+// CHECK: dep.sum.construct a : !dep.sum<a, b(i32)>
+// CHECK: dep.sum.construct b(%{{.*}}) : !dep.sum<a, b(i32)>
+func.func @sum_construct(%x: i32) -> (!dep.sum<a, b(i32)>, !dep.sum<a, b(i32)>) {
+  %a = dep.sum.construct a : !dep.sum<a, b(i32)>
+  %b = dep.sum.construct b(%x) : !dep.sum<a, b(i32)>
   return %a, %b : !dep.sum<a, b(i32)>, !dep.sum<a, b(i32)>
 }
 

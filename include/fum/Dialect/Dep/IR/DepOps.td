@@ -231,14 +231,14 @@ def DepTypeProductOp : Dep_Op<"type.product", [Pure]> {
   let hasCustomAssemblyFormat = 1;
 }
 
-def DepSumMakeOp : Dep_Op<"sum.make", [Pure]> {
+def DepSumConstructOp : Dep_Op<"sum.construct", [Pure]> {
   let summary = "Builds a value of one case of a sum";
   let description = [{
     Builds the case `case_name` of the result sum from one operand per field
     of the case.
 
     ```mlir
-    %shape = dep.sum.make rectangle(%width, %height)
+    %shape = dep.sum.construct rectangle(%width, %height)
         : !dep.sum<circle(f32), rectangle(f32, f32)>
     ```
   }];

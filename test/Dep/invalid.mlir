@@ -486,17 +486,17 @@ func.func private @sum_duplicate(!dep.sum<a, a(i32)>)
 
 // -----
 
-func.func @sum_make_unknown_case() {
+func.func @sum_construct_unknown_case() {
   // expected-error @below {{expects 'c' to be a case of '!dep.sum<a, b>'}}
-  %c = dep.sum.make c : !dep.sum<a, b>
+  %c = dep.sum.construct c : !dep.sum<a, b>
   return
 }
 
 // -----
 
-func.func @sum_make_wrong_fields(%x: i64) {
+func.func @sum_construct_wrong_fields(%x: i64) {
   // expected-error @below {{expects the fields of case 'a' to have types ('i32')}}
-  %a = "dep.sum.make"(%x) {case_name = "a"} : (i64) -> !dep.sum<a(i32)>
+  %a = "dep.sum.construct"(%x) {case_name = "a"} : (i64) -> !dep.sum<a(i32)>
   return
 }
 
