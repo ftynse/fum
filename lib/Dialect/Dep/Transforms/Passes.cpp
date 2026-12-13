@@ -11,6 +11,7 @@
 #include "mlir/Analysis/SliceAnalysis.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
@@ -41,8 +42,26 @@ struct DependentBitVectorTypeCompare
 class DepTypeExtractPass
     : public dep::impl::DepTypeExtractPassBase<DepTypeExtractPass> {
   void runOnOperation() override {
+    getOperation()->walk([](Operation* op)
+      {
+        if (isa<DepCallOp>(op))
+        {
+          IRRewriter rewriter(op);
+          extractContractFromCall(op, rewriter);
+        }
+      });
+
     WalkResult extractResult = getOperation()->walk([](Operation* op)
       {
+        // in the previous step we introduced some yields for assertions.
+        // change these into asserts.
+        if (isa<DepYieldOp>(op) && op->getNextNode())
+        {
+          IRRewriter rewriter(op);
+          rewriter.replaceOp(op, cf::AssertOp::create(rewriter, op->getLoc(),
+                dyn_cast<DepYieldOp>(op).getOperands()[0], "condition check failure"));
+        }
+
         if (op->getRegisteredInfo() && op->getRegisteredInfo()->hasInterface<DepFactInterface>())
         {
           DepFactInterface opInterface = dyn_cast<DepFactInterface>(op);

@@ -15,6 +15,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/IR/Builders.h"
+#include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Visitors.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/LogicalResult.h"
@@ -51,14 +52,7 @@ static LogicalResult verifyDepBinderAuxRegion(OpTy op, Region &region,
                                               StringRef name) {
   SmallVector<Type> parameterTypes;
   parameterTypes.reserve(inputTypes.size());
-  /*
-  llvm::SmallDenseSet<int64_t> dependentParamPositions;
-  for (auto sub : op.getBinds().template getAsValueRange<ArrayAttr>()) {
-    dependentParamPositions.insert(cast<IntegerAttr>(sub[0]).getInt());
-  }*/
   for (auto &&[i, t] : llvm::enumerate(inputTypes)) {
-    //if (!dependentParamPositions.contains(static_cast<int64_t>(i)))
-    //  continue;
     parameterTypes.push_back(t);
   }
 
@@ -102,6 +96,7 @@ static LogicalResult verifyDepBinderAuxRegions(OpTy op, TypeRange inputTypes) {
   if (failed(verifyDepBinderAuxRegion(op, op.getRequires(), inputTypes,
                                       "requires")))
     return failure();
+
   return verifyDepBinderAuxRegion(op, op.getEnsures(), inputTypes, "ensures");
 }
 
@@ -203,9 +198,6 @@ static void printBinderAuxRegions(OpAsmPrinter &printer, Region &requires,
 }
 
 LogicalResult DepFuncOp::verify() {
-  //if (failed(verifyDepBinderOp(*this)))
-  // return failure();
-
   if (!getBody().empty()) {
     if (getBody().getNumArguments() != getFunctionType().getNumInputs()) {
       return emitOpError()
@@ -414,18 +406,6 @@ LogicalResult DepTypeConstructorOp::verify() {
   return verifyPureRegion(getOperation(), getBody(), "body");
 }
 
-/*
-SmallVector<std::pair<Value, Attribute>> DepTypeConstructorOp::getBindings() {
-  SmallVector<std::pair<Value, Attribute>> result;
-  for (Attribute binding : getBinds().getValue()) {
-    ArrayAttr pair = cast<ArrayAttr>(binding);
-    int64_t position = cast<IntegerAttr>(pair[0]).getInt();
-    result.emplace_back(getBody().front().getArgument(position), pair[1]);
-  }
-  return result;
-}
-*/
-
 static LogicalResult verifyInsideTypeConstructor(Operation *op) {
   if (!op->getParentOfType<DepTypeConstructorOp>())
     return op->emitOpError()
@@ -518,6 +498,59 @@ LogicalResult DepTypeProductOp::verify() {
   if (names && names.size() != getSubtypes().size())
     return emitOpError() << "expects 'names' to have " << getSubtypes().size()
                          << " entries, but got " << names.size();
+  return success();
+}
+
+// takes the preconditions and postconditions of a function (requires/ensures)
+// and places them in the caller scope
+LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
+{
+  if (!isa<DepCallOp>(callOp))
+    return failure();
+
+  DepCallOp op = dyn_cast<DepCallOp>(*callOp);
+  ModuleOp moduleOp = callOp->getParentOfType<ModuleOp>();
+
+  // the operation referenced by the call
+  Operation* calleeOp =
+    SymbolTable::lookupSymbolIn(moduleOp, op.getCallee());
+
+  if (!isa<DepFuncOp>(*calleeOp))
+    return emitError(callOp->getLoc()) << "callee is not a dep.func operation";
+
+  DepFuncOp funcOp = dyn_cast<DepFuncOp>(*calleeOp);
+
+  // if we have a requires block
+  if (funcOp.getRequires().getBlocks().size())
+  {
+    Block& requiresBlock = funcOp.getRequires().front();
+    IRMapping map;
+    // map the block arguments to the call arguments
+    for (int i=0; i < op.getOperands().size(); ++i)
+      map.map(requiresBlock.getArguments()[i], op.getOperands()[i]);
+
+    // now insert the operations in the requires block under the map
+    builder.setInsertionPoint(op);
+    for (Operation& op : requiresBlock)
+      builder.insert(op.clone(map));
+
+  }
+
+  // if we have an ensures block
+  if (funcOp.getEnsures().getBlocks().size())
+  {
+    Block& ensuresBlock = funcOp.getRequires().front();
+    IRMapping map;
+    // map the block arguments to the call arguments
+    for (int i=0; i < op.getOperands().size(); ++i)
+      map.map(ensuresBlock.getArguments()[i], op.getOperands()[i]);
+
+    // now insert the operations in the requires block under the map
+    builder.setInsertionPointAfter(op);
+    for (Operation& op : ensuresBlock)
+      builder.insert(op.clone(map));
+  }
+
   return success();
 }
 

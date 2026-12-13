@@ -20,6 +20,7 @@ include "mlir/Interfaces/InferIntRangeInterface.td"
 include "mlir/IR/SymbolInterfaces.td"
 
 def DepFuncOp : Dep_Op<"func", [
+    Symbol,
     SymbolName,
     SymbolVisibility]> {
   let summary = "Function accepting dependent types";
@@ -66,7 +67,6 @@ def DepFuncOp : Dep_Op<"func", [
   let arguments = (ins
     SymbolNameAttr:$sym_name,
     TypeAttrOf<FunctionType>:$function_type,
-    // ArrayAttr:$binds, // TODO: pairs of TypeParamAttr/StringAttr and OperandPositionAttr/int
     OptionalAttr<StrAttr>:$sym_visibility
   );
   let regions = (region
