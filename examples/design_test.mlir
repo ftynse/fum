@@ -14,10 +14,9 @@ module
   }
 	{
 		%concat = "dep.bitvector.concat"(%v1, %v2) :
-			(!dep.bitvector<"N">, !dep.bitvector<"M">) -> (!dep.bitvector<"X">)
+			(!dep.bitvector<"N">, !dep.bitvector<"M">) -> (!dep.bitvector<"M+N">)
 
-		%concat_out = "dep.unify"(%concat) : (!dep.bitvector<"X">) -> !dep.bitvector<"M+N">
-		dep.yield %concat_out : !dep.bitvector<"M+N"> // introduces proof obligation that M+N === X
+		dep.yield %concat : !dep.bitvector<"M+N">
 	}
 
   dep.func @DepFunc(%v1 : !dep.bitvector<"X1">, %v2 : !dep.bitvector<"X2">, %v3 : !dep.bitvector<"X3">)

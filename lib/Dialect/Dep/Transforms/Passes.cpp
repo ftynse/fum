@@ -43,14 +43,20 @@ struct DependentBitVectorTypeCompare
 class DepTypeExtractPass
     : public dep::impl::DepTypeExtractPassBase<DepTypeExtractPass> {
   void runOnOperation() override {
-    getOperation()->walk([](Operation* op)
+    WalkResult unfoldResult = getOperation()->walk([](Operation* op)
       {
         if (isa<DepCallOp>(op))
         {
           IRRewriter rewriter(op);
-          extractContractFromCall(op, rewriter);
+          if (failed(extractContractFromCall(op, rewriter)))
+            return WalkResult::interrupt();
         }
+
+        return WalkResult::advance();
       });
+
+    if (unfoldResult.wasInterrupted())
+      return signalPassFailure();
 
     WalkResult extractResult = getOperation()->walk([](Operation* op)
       {
@@ -66,7 +72,24 @@ class DepTypeExtractPass
         }
         return WalkResult::advance();
       });
-    
+
+    if (extractResult.wasInterrupted())
+      return signalPassFailure();
+
+    WalkResult funcNormaliseResult = getOperation()->walk([](Operation* op)
+      {
+        if (isa<DepFuncOp>(op))
+        {
+          IRRewriter rewriter(op);
+          if (failed(normaliseFunction(op, rewriter)))
+            return WalkResult::interrupt();
+        }
+        return WalkResult::advance();
+      });
+
+    if (funcNormaliseResult.wasInterrupted())
+      return signalPassFailure();
+
     std::map<DependentBitVectorType, Value, DependentBitVectorTypeCompare> replacements;
     WalkResult bindResult = getOperation()->walk([&](Operation* op)
       {
@@ -95,9 +118,6 @@ class DepTypeExtractPass
 
         return WalkResult::advance();
       });
-
-    if (extractResult.wasInterrupted())
-      return signalPassFailure();
   }
 };
 

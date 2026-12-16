@@ -61,7 +61,7 @@ module
   // then,
   // 1: extract the complete requires/ensures blocks at each callsite
   // 2a: reduce (CSE etc.) to get to fixed point in body code
-  // 2b: seperately, reduce each function
+  // 2b: seperately, reduce each function (keep ensures assert inside functions, replace the requires assert with a bind if possible. After this is done, remove the precondition assertion from the function, since it will still reside outside, the only place where it has the information to be eliminated)
   // 3: remove ensures sections from callsites and replace them with results of 2b
 
 	// introduce ensures clause with a fact given by concat

@@ -26,5 +26,6 @@
 #include "fum/Dialect/Dep/IR/DepOps.h.inc"
 
 llvm::LogicalResult extractContractFromCall(mlir::Operation* callOp, mlir::IRRewriter& builder);
+llvm::LogicalResult normaliseFunction(mlir::Operation* funcOp, mlir::IRRewriter& builder);
 
 #endif // FUM_FUMOPS_H

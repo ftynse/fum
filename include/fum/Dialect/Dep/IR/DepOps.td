@@ -227,6 +227,29 @@ def DepBind : Dep_Op<"bind"> {
   let results = (outs);
 }
 
+def DepCallRequiresOp : Dep_Op<"call_requires"> {
+  let summary = "Asserts a condition that must be true before entry into a dep.call";
+  let arguments = (ins I1:$flag, StrAttr:$message);
+  let results = (outs);
+}
+
+def DepCallEnsuresOp : Dep_Op<"call_ensures"> {
+  let summary = "Asserts a condition that must be true after a dep.call has returned";
+  let arguments = (ins I1:$flag, StrAttr:$message);
+  let results = (outs);
+}
+
+def DepLocalRequiresOp : Dep_Op<"local_requires"> {
+  let summary = "Asserts a condition within a function, directly from its requires region";
+  let arguments = (ins I1:$flag, StrAttr:$message);
+  let results = (outs);
+}
+
+def DepLocalEnsuresOp : Dep_Op<"local_ensures"> {
+  let summary = "Asserts a condition within a function, from its ensures region";
+  let arguments = (ins I1:$flag, StrAttr:$message);
+  let results = (outs);
+}
 // bitvector ops --------------------------------------------------------------------
 
 def BitvectorConcatOp : Dep_Op<"bitvector.concat", [DeclareOpInterfaceMethods<DepFactInterface>]> {

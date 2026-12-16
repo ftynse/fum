@@ -516,6 +516,14 @@ DependentBitVectorType mapDepType(const std::map<std::string, std::string>& mapp
   return t;
 }
 
+enum class RequiresEnsures
+{
+  requiresFromCall, // generated from unwrapping dep.call
+  ensuresFromCall,
+  requiresLocal, // from our own function's regions
+  ensuresLocal
+};
+
 static void mapTypeParameters(const std::map<std::string, std::string>& mapping, Operation* op)
 {
   // map types for inputs to op
@@ -557,8 +565,8 @@ static LogicalResult unwrapContractBlocksUnderMap(
     IRMapping& map,
     const std::map<std::string, std::string>& paramMap,
     IRRewriter& rewriter,
-    Block& block
-    )
+    Block& block,
+    RequiresEnsures region)
 {
   for (Operation& op : block)
   {
@@ -595,8 +603,28 @@ static LogicalResult unwrapContractBlocksUnderMap(
         }
       }
 
-      rewriter.replaceOp(yieldOp, cf::AssertOp::create(rewriter, yieldOp->getLoc(),
-          yieldOp.getOperands()[0], "condition check failure"));
+      switch (region)
+      {
+        case RequiresEnsures::requiresFromCall:
+          rewriter.replaceOp(yieldOp, dep::DepCallRequiresOp::create(rewriter, yieldOp->getLoc(),
+              yieldOp.getOperands()[0], "condition check failure"));
+          break;
+
+        case RequiresEnsures::ensuresFromCall:
+          rewriter.replaceOp(yieldOp, dep::DepCallEnsuresOp::create(rewriter, yieldOp->getLoc(),
+              yieldOp.getOperands()[0], "condition check failure"));
+          break;
+
+        case RequiresEnsures::requiresLocal:
+          rewriter.replaceOp(yieldOp, dep::DepLocalRequiresOp::create(rewriter, yieldOp->getLoc(),
+              yieldOp.getOperands()[0], "condition check failure"));
+          break;
+
+        case RequiresEnsures::ensuresLocal:
+          rewriter.replaceOp(yieldOp, dep::DepLocalEnsuresOp::create(rewriter, yieldOp->getLoc(),
+              yieldOp.getOperands()[0], "condition check failure"));
+          break;
+      }
     }
     else
       rewriter.insert(newOp);
@@ -606,13 +634,15 @@ static LogicalResult unwrapContractBlocksUnderMap(
 }
 
 // takes the preconditions and postconditions of a function (requires/ensures)
-// and places them around the callsite
+// and places them around the callsite.
+// Where possible, this introduces bindings (which can be used across the whole
+// of the rest of the callsite body to do typechecking with)
 LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
 {
   if (!isa<DepCallOp>(callOp))
     return failure();
 
-  DepCallOp op = dyn_cast<DepCallOp>(*callOp);
+  DepCallOp op = dyn_cast<DepCallOp>(callOp);
   ModuleOp moduleOp = callOp->getParentOfType<ModuleOp>();
 
   // the operation referenced by the call
@@ -649,7 +679,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
 
     // now insert the operations in the requires block under the map
     builder.setInsertionPoint(op);
-    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, requiresBlock)))
+    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, requiresBlock, RequiresEnsures::requiresFromCall)))
       return failure();
   }
 
@@ -688,7 +718,55 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
 
     // now insert the operations in the ensures block under the map
     builder.setInsertionPointAfter(op);
-    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, ensuresBlock)))
+    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, ensuresBlock, RequiresEnsures::ensuresFromCall)))
+      return failure();
+  }
+
+  return success();
+}
+
+LogicalResult normaliseFunction(Operation* funcOp, IRRewriter& rewriter)
+{
+  if (!isa<DepFuncOp>(funcOp))
+    return failure();
+
+  DepFuncOp op = dyn_cast<DepFuncOp>(funcOp);
+
+  if (op.getRequires().getBlocks().size())
+  {
+    Block& requiresBlock = op.getRequires().front();
+    IRMapping map;
+
+    for (int i=0; i < op.getBody().getArguments().size(); ++i)
+    {
+      if (requiresBlock.getArgument(i).getType() != op.getBody().getArgument(i).getType())
+        return emitError(funcOp->getLoc()) << "cannot rename dependent parameters within a dep.func op";
+
+      map.map(requiresBlock.getArgument(i), op.getBody().getArgument(i));
+    }
+
+    rewriter.setInsertionPointToStart(&op.getBody().front());
+    if (failed(unwrapContractBlocksUnderMap(map, {}, rewriter, requiresBlock, RequiresEnsures::requiresLocal)))
+      return failure();
+  }
+
+  if (op.getEnsures().getBlocks().size())
+  {
+    Block& ensuresBlock = op.getEnsures().front();
+    IRMapping map;
+
+    for (int i=0; i < op.getBody().getArguments().size(); ++i)
+    {
+      if (ensuresBlock.getArgument(i).getType() != op.getBody().getArgument(i).getType())
+        return emitError(funcOp->getLoc()) << "cannot rename dependent parameters within a dep.func op";
+
+      map.map(ensuresBlock.getArgument(i), op.getBody().getArgument(i));
+    }
+
+    // set the insertion point just before the yield op
+    rewriter.setInsertionPoint(&op.getBody().back().back());
+
+    if (failed(unwrapContractBlocksUnderMap(map, {}, rewriter, ensuresBlock, RequiresEnsures::ensuresLocal)))
       return failure();
   }
 
