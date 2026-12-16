@@ -516,7 +516,7 @@ DependentBitVectorType mapDepType(const std::map<std::string, std::string>& mapp
   return t;
 }
 
-void mapTypeParameters(const std::map<std::string, std::string>& mapping, Operation* op)
+static void mapTypeParameters(const std::map<std::string, std::string>& mapping, Operation* op)
 {
   // map types for inputs to op
   for (Value operand : op->getOperands())
@@ -553,6 +553,58 @@ void mapTypeParameters(const std::map<std::string, std::string>& mapping, Operat
   op->setAttrs(newAttributes);
 }
 
+static LogicalResult unwrapContractBlocksUnderMap(
+    IRMapping& map,
+    const std::map<std::string, std::string>& paramMap,
+    IRRewriter& rewriter,
+    Block& block
+    )
+{
+  for (Operation& op : block)
+  {
+    Operation* newOp = op.clone(map);
+    mapTypeParameters(paramMap, newOp);
+
+    // we've got to the end of the block.
+    // we wish to replace the comparison this assert is tethered
+    // to with a binder.
+    if (isa<DepYieldOp>(newOp))
+    {
+      DepYieldOp yieldOp = dyn_cast<DepYieldOp>(newOp);
+      if ((!yieldOp.getOperands().size()) == 1)
+        return emitError(yieldOp.getLoc()) << "yield op in contract block must have a single Boolean output";
+
+      Operation* cmpOp = yieldOp.getOperands()[0].getDefiningOp();
+      // if we have a compare equal for our result, we can bind
+      // if not, we are content with an assert for now
+      if (isa<arith::CmpIOp>(cmpOp) && dyn_cast<arith::CmpIOp>(cmpOp).getPredicate() == arith::CmpIPredicate::eq)
+      {
+        Value lhs = cmpOp->getOperand(0);
+        Value rhs = cmpOp->getOperand(1);
+        Operation* lhsOp = lhs.getDefiningOp();
+        Operation* rhsOp = rhs.getDefiningOp();
+
+        if (isa<DepGetParamOp>(lhsOp))
+        {
+          rewriter.create<DepBind>(rewriter.getUnknownLoc(), TypeAttr::get(dyn_cast<DepGetParamOp>(lhsOp).getDepType()), rhs);
+        }
+
+        else if (isa<DepGetParamOp>(rhsOp))
+        {
+          rewriter.create<DepBind>(rewriter.getUnknownLoc(), TypeAttr::get(dyn_cast<DepGetParamOp>(rhsOp).getDepType()), lhs);
+        }
+      }
+
+      rewriter.replaceOp(yieldOp, cf::AssertOp::create(rewriter, yieldOp->getLoc(),
+          yieldOp.getOperands()[0], "condition check failure"));
+    }
+    else
+      rewriter.insert(newOp);
+  }
+
+  return success();
+}
+
 // takes the preconditions and postconditions of a function (requires/ensures)
 // and places them around the callsite
 LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
@@ -578,7 +630,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
     Block& requiresBlock = funcOp.getRequires().front();
     IRMapping map;
     // more MLIR way to do this?
-    std::map<std::string, std::string> param_map;
+    std::map<std::string, std::string> paramMap;
     // map the block arguments to the call arguments
     for (int i=0; i < op.getOperands().size(); ++i)
     {
@@ -591,18 +643,14 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
           dyn_cast<DependentBitVectorType>(requiresBlock.getArgument(i).getType());
         DependentBitVectorType targetType =
           dyn_cast<DependentBitVectorType>(op.getOperands()[i].getType());
-        param_map[srcType.getWidth().str()] = targetType.getWidth();
+        paramMap[srcType.getWidth().str()] = targetType.getWidth();
       }
     }
 
     // now insert the operations in the requires block under the map
     builder.setInsertionPoint(op);
-    for (Operation& op : requiresBlock)
-    {
-      Operation* newOp = op.clone(map);
-      mapTypeParameters(param_map, newOp);
-      builder.insert(newOp);
-    }
+    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, requiresBlock)))
+      return failure();
   }
 
   // if we have an ensures block
@@ -610,7 +658,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
   {
     Block& ensuresBlock = funcOp.getEnsures().front();
     IRMapping map;
-    std::map<std::string, std::string> param_map;
+    std::map<std::string, std::string> paramMap;
     // map the block arguments to the call arguments
     for (int i=0; i < op.getOperands().size(); ++i)
     {
@@ -621,7 +669,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
           dyn_cast<DependentBitVectorType>(ensuresBlock.getArgument(i).getType());
         DependentBitVectorType targetType =
           dyn_cast<DependentBitVectorType>(op.getOperands()[i].getType());
-        param_map[srcType.getWidth().str()] = targetType.getWidth();
+        paramMap[srcType.getWidth().str()] = targetType.getWidth();
       }
     }
 
@@ -634,18 +682,14 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
           dyn_cast<DependentBitVectorType>(ensuresBlock.getArgument(i+op.getNumOperands()).getType());
         DependentBitVectorType targetType =
           dyn_cast<DependentBitVectorType>(op.getResults()[i].getType());
-        param_map[srcType.getWidth().str()] = targetType.getWidth();
+        paramMap[srcType.getWidth().str()] = targetType.getWidth();
       }
     }
 
     // now insert the operations in the ensures block under the map
     builder.setInsertionPointAfter(op);
-    for (Operation& op : ensuresBlock)
-    {
-      Operation* newOp = op.clone(map);
-      mapTypeParameters(param_map, newOp);
-      builder.insert(newOp);
-    }
+    if (failed(unwrapContractBlocksUnderMap(map, paramMap, builder, ensuresBlock)))
+      return failure();
   }
 
   return success();

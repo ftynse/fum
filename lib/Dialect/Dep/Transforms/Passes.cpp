@@ -54,15 +54,6 @@ class DepTypeExtractPass
 
     WalkResult extractResult = getOperation()->walk([](Operation* op)
       {
-        // in the previous step we introduced some yields for assertions.
-        // change these into asserts.
-        if (isa<DepYieldOp>(op) && op->getNextNode())
-        {
-          IRRewriter rewriter(op);
-          rewriter.replaceOp(op, cf::AssertOp::create(rewriter, op->getLoc(),
-                dyn_cast<DepYieldOp>(op).getOperands()[0], "condition check failure"));
-        }
-
         if (op->getRegisteredInfo() && op->getRegisteredInfo()->hasInterface<DepFactInterface>())
         {
           DepFactInterface opInterface = dyn_cast<DepFactInterface>(op);
@@ -76,10 +67,6 @@ class DepTypeExtractPass
         return WalkResult::advance();
       });
     
-    // now we have extracted all the conditions and facts, we can 
-    // replace bound parameters with their proper expressions
-    // TODO: make replacements only happen within a single region
- /* 
     std::map<DependentBitVectorType, Value, DependentBitVectorTypeCompare> replacements;
     WalkResult bindResult = getOperation()->walk([&](Operation* op)
       {
@@ -91,21 +78,23 @@ class DepTypeExtractPass
           replacements[type] = dyn_cast<DepBind>(*op).getSsaValue();
           rw.eraseOp(op);
         }
-        // is there a better way to do this comparison?
-        else if (op->getName().getStringRef() == DepGetParamOp::getOperationName())
+        else if (isa<DepGetParamOp>(op))
         {
           DependentBitVectorType type = dyn_cast<DepGetParamOp>(*op).getDepType();
+          // check if the type is bound to a parameter calculation
           if (replacements.find(type) == replacements.end())
-          {
             return WalkResult::advance();
-          }
+
+          // check if the parameter calculation bound is within the block
+          if (replacements.at(type).getParentBlock() != op->getBlock())
+            return WalkResult::advance();
 
           IRRewriter rw(op);
           rw.replaceOp(op, ValueRange{replacements.at(type)});
         }
 
         return WalkResult::advance();
-      });*/
+      });
 
     if (extractResult.wasInterrupted())
       return signalPassFailure();
