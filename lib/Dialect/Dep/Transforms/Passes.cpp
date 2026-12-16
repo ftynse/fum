@@ -31,6 +31,7 @@ namespace mlir::dep {
 namespace {
 
 // better place to put this comparison?
+// used only for std::map
 struct DependentBitVectorTypeCompare
 {
   bool operator()(const DependentBitVectorType& bv1, const DependentBitVectorType& bv2) const
@@ -78,7 +79,7 @@ class DepTypeExtractPass
     // now we have extracted all the conditions and facts, we can 
     // replace bound parameters with their proper expressions
     // TODO: make replacements only happen within a single region
-  
+ /* 
     std::map<DependentBitVectorType, Value, DependentBitVectorTypeCompare> replacements;
     WalkResult bindResult = getOperation()->walk([&](Operation* op)
       {
@@ -104,7 +105,7 @@ class DepTypeExtractPass
         }
 
         return WalkResult::advance();
-      });
+      });*/
 
     if (extractResult.wasInterrupted())
       return signalPassFailure();

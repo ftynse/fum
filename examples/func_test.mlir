@@ -10,7 +10,7 @@ module
     dep.yield %assert : i1
   }
   ensures {
-  ^bb0(%in : !dep.bitvector<"M">):
+  ^bb0(%in : !dep.bitvector<"M">, %out: !dep.bitvector<"K">):
     %M = dep.get_param !dep.bitvector<"M"> : i64
     %K = dep.get_param !dep.bitvector<"K"> : i64
     %assert = arith.cmpi ugt, %M, %K : i64

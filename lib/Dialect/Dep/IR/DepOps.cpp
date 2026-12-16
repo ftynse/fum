@@ -97,7 +97,14 @@ static LogicalResult verifyDepBinderAuxRegions(OpTy op, TypeRange inputTypes) {
                                       "requires")))
     return failure();
 
-  return verifyDepBinderAuxRegion(op, op.getEnsures(), inputTypes, "ensures");
+  SmallVector<Type> ensuresTypes(inputTypes.begin(), inputTypes.end());
+
+  for (const Type& t : op.getFunctionType().getResults())
+    ensuresTypes.push_back(t);
+
+  TypeRange outputTypes(ensuresTypes);
+
+  return verifyDepBinderAuxRegion(op, op.getEnsures(), outputTypes, "ensures");
 }
 
 // Verify that types of `dep.yield` operands terminating any block in the region
@@ -501,8 +508,53 @@ LogicalResult DepTypeProductOp::verify() {
   return success();
 }
 
+DependentBitVectorType mapDepType(const std::map<std::string, std::string>& mapping, DependentBitVectorType t)
+{
+  if (mapping.find(t.getWidth().str()) != mapping.end())
+    return DependentBitVectorType::get(t.getContext(), mapping.at(t.getWidth().str()));
+
+  return t;
+}
+
+void mapTypeParameters(const std::map<std::string, std::string>& mapping, Operation* op)
+{
+  // map types for inputs to op
+  for (Value operand : op->getOperands())
+    if (isa<DependentBitVectorType>(operand.getType()))
+      operand.setType(mapDepType(mapping, dyn_cast<DependentBitVectorType>(operand.getType())));
+
+  // map types for outputs from op
+  for (OpResult result : op->getResults())
+  {
+    if (isa<DependentBitVectorType>(result.getType()))
+    {
+      Value newValue = result;
+      newValue.setType(mapDepType(mapping, dyn_cast<DependentBitVectorType>(newValue.getType())));
+    }
+  }
+
+  // do the same for operation attrbutes
+  SmallVector<NamedAttribute> newAttributes;
+  for (const NamedAttribute& attr : op->getAttrDictionary())
+  {
+    const auto& name = attr.getName();
+    const auto& value = attr.getValue();
+    if (isa<TypeAttr>(value) &&
+        isa<DependentBitVectorType>(dyn_cast<TypeAttr>(value).getValue()))
+    {
+      DependentBitVectorType attrType = dyn_cast<DependentBitVectorType>(dyn_cast<TypeAttr>(value).getValue());
+      newAttributes.emplace_back(
+        name,
+        TypeAttr::get(mapDepType(mapping, attrType))
+      );
+    }
+  }
+
+  op->setAttrs(newAttributes);
+}
+
 // takes the preconditions and postconditions of a function (requires/ensures)
-// and places them in the caller scope
+// and places them around the callsite
 LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
 {
   if (!isa<DepCallOp>(callOp))
@@ -525,30 +577,75 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
   {
     Block& requiresBlock = funcOp.getRequires().front();
     IRMapping map;
+    // more MLIR way to do this?
+    std::map<std::string, std::string> param_map;
     // map the block arguments to the call arguments
     for (int i=0; i < op.getOperands().size(); ++i)
-      map.map(requiresBlock.getArguments()[i], op.getOperands()[i]);
+    {
+      map.map(requiresBlock.getArgument(i), op.getOperands()[i]);
+      // now map from function-local parameter names to the
+      // names used at the callsite (necessary for deduplication under CSE)
+      if (isa<DependentBitVectorType>(op.getOperands()[i].getType()))
+      {
+        DependentBitVectorType srcType =
+          dyn_cast<DependentBitVectorType>(requiresBlock.getArgument(i).getType());
+        DependentBitVectorType targetType =
+          dyn_cast<DependentBitVectorType>(op.getOperands()[i].getType());
+        param_map[srcType.getWidth().str()] = targetType.getWidth();
+      }
+    }
 
     // now insert the operations in the requires block under the map
     builder.setInsertionPoint(op);
     for (Operation& op : requiresBlock)
-      builder.insert(op.clone(map));
-
+    {
+      Operation* newOp = op.clone(map);
+      mapTypeParameters(param_map, newOp);
+      builder.insert(newOp);
+    }
   }
 
   // if we have an ensures block
   if (funcOp.getEnsures().getBlocks().size())
   {
-    Block& ensuresBlock = funcOp.getRequires().front();
+    Block& ensuresBlock = funcOp.getEnsures().front();
     IRMapping map;
+    std::map<std::string, std::string> param_map;
     // map the block arguments to the call arguments
     for (int i=0; i < op.getOperands().size(); ++i)
+    {
       map.map(ensuresBlock.getArguments()[i], op.getOperands()[i]);
+      if (isa<DependentBitVectorType>(op.getOperands()[i].getType()))
+      {
+        DependentBitVectorType srcType =
+          dyn_cast<DependentBitVectorType>(ensuresBlock.getArgument(i).getType());
+        DependentBitVectorType targetType =
+          dyn_cast<DependentBitVectorType>(op.getOperands()[i].getType());
+        param_map[srcType.getWidth().str()] = targetType.getWidth();
+      }
+    }
 
-    // now insert the operations in the requires block under the map
+    for (int i=0; i < op.getResults().size(); ++i)
+    {
+      map.map(ensuresBlock.getArguments()[i], op.getResults()[i]);
+      if (isa<DependentBitVectorType>(op.getResults()[i].getType()))
+      {
+        DependentBitVectorType srcType =
+          dyn_cast<DependentBitVectorType>(ensuresBlock.getArgument(i+op.getNumOperands()).getType());
+        DependentBitVectorType targetType =
+          dyn_cast<DependentBitVectorType>(op.getResults()[i].getType());
+        param_map[srcType.getWidth().str()] = targetType.getWidth();
+      }
+    }
+
+    // now insert the operations in the ensures block under the map
     builder.setInsertionPointAfter(op);
     for (Operation& op : ensuresBlock)
-      builder.insert(op.clone(map));
+    {
+      Operation* newOp = op.clone(map);
+      mapTypeParameters(param_map, newOp);
+      builder.insert(newOp);
+    }
   }
 
   return success();
@@ -591,7 +688,7 @@ LogicalResult DepUnify::createFact(OpBuilder& builder)
 
 // create code to assert that the input param is equal to the output param
 LogicalResult DepUnify::createCondition(OpBuilder& builder)
-{
+{/*
   Type i64 = builder.getI64Type();
   Value inputParam = DepGetParamOp::create(builder, getLoc(), i64, getIn().getType());
 
@@ -601,6 +698,6 @@ LogicalResult DepUnify::createCondition(OpBuilder& builder)
     return failure();
 
   Value assert = arith::CmpIOp::create(builder, getLoc(), arith::CmpIPredicate::eq, inputParam, outputParam);
-  cf::AssertOp::create(builder, getLoc(), assert, "failed to unify dependent type parameters!");
+  cf::AssertOp::create(builder, getLoc(), assert, "failed to unify dependent type parameters!");*/
   return success();
 }
