@@ -30,7 +30,7 @@ func.func @maybe_none() -> !monad.maybe<f32> {
   return %result : !monad.maybe<f32>
 }
 
-// Bind the value carried by a maybe to a computatio_errn producing a maybe of
+  // Bind the value carried by a maybe to a computation producing a maybe of
 // another type.
 // CHECK-LABEL: func.func @bind
 // CHECK-SAME: (%[[INPUT:.+]]: !monad.maybe<i32>)
@@ -70,7 +70,7 @@ func.func @bind_values(%pair: !monad.maybe<i32, i32>, %guard: !monad.maybe<>)
   return %result : !monad.maybe<i32>
 }
 
-// A single-block computatio_errn needs no predecessor for its entry block.
+// A single-block computation needs no predecessor for its entry block.
 // CHECK-LABEL: func.func @do_single_block
 // CHECK: monad.do : !monad.maybe<i32> {
 // CHECK: monad.yield %{{.*}} : !monad.maybe<i32>
