@@ -30,7 +30,7 @@ func.func @maybe_none() -> !monad.maybe<f32> {
   return %result : !monad.maybe<f32>
 }
 
-// Bind the value carried by a maybe to a computation producing a maybe of
+  // Bind the value carried by a maybe to a computation producing a maybe of
 // another type.
 // CHECK-LABEL: func.func @bind
 // CHECK-SAME: (%[[INPUT:.+]]: !monad.maybe<i32>)
@@ -130,4 +130,39 @@ func.func @either_multiple_right_types(%input: !monad.either<i32, i64, f32>)
     monad.yield %swapped : !monad.either<i32, f32, i64>
   }
   return %result : !monad.either<i32, f32, i64>
+}
+
+// Handle the cases of an error with dep.sum.switch inside a monad.do.
+// CHECK-LABEL: func.func @do_sum_switch
+// CHECK: monad.either.branch %{{.*}}, left ^[[ERROR:.*]], right ^[[VALUE:.*]] :
+// CHECK: ^[[ERROR]](%[[E:.*]]: !dep.sum<io_err(i32), parse_err>):
+// CHECK: dep.sum.switch %[[E]] : !dep.sum<io_err(i32), parse_err>, [
+// CHECK-NEXT: io_err: ^[[io_err:.*]],
+// CHECK-NEXT: parse_err: ^[[parse_err:.*]]
+// CHECK-NEXT: ]
+// CHECK: ^[[io_err]](%{{.*}}: i32):
+// CHECK: ^[[parse_err]]:
+// CHECK: ^[[VALUE]](%{{.*}}: f32):
+func.func @do_sum_switch(%input: !monad.either<!dep.sum<io_err(i32), parse_err>, f32>)
+    -> !monad.either<i32, f32> {
+  %result = monad.do : !monad.either<i32, f32> {
+    monad.either.branch %input, left ^error, right ^value
+        : !monad.either<!dep.sum<io_err(i32), parse_err>, f32>
+  ^error(%e: !dep.sum<io_err(i32), parse_err>):
+    dep.sum.switch %e : !dep.sum<io_err(i32), parse_err>, [
+      io_err: ^io_err,
+      parse_err: ^parse_err
+    ]
+  ^io_err(%code: i32):
+    %io_err_error = monad.either.left %code : !monad.either<i32, f32>
+    monad.yield %io_err_error : !monad.either<i32, f32>
+  ^parse_err:
+    %zero = arith.constant 0 : i32
+    %parse_err_error = monad.either.left %zero : !monad.either<i32, f32>
+    monad.yield %parse_err_error : !monad.either<i32, f32>
+  ^value(%v: f32):
+    %success = monad.return %v : !monad.either<i32, f32>
+    monad.yield %success : !monad.either<i32, f32>
+  }
+  return %result : !monad.either<i32, f32>
 }

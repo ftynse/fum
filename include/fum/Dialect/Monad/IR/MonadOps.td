@@ -10,6 +10,7 @@
 #define MONAD_OPS
 
 include "fum/Dialect/Monad/IR/MonadTypes.td"
+include "fum/Dialect/Monad/Interfaces/MonadOpInterfaces.td"
 include "mlir/Interfaces/ControlFlowInterfaces.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 
@@ -47,7 +48,8 @@ def MonadDoOp : Monad_Op<"do", [RecursiveMemoryEffects]> {
     the computation with its result. Every value bound in the region is of the
     same monad as the result: its type is the result type up to the value
     types. Every block except the first must have exactly one predecessor.
-    Every block must end with a terminator from the monad dialect.
+    Every block must end with a terminator that implements
+    `MonadDoTerminatorOpInterface`.
 
     How a bind continues depends on the monad. For the maybe monad, binding
     `some` value branches to the next block with the values it carries, and
@@ -77,6 +79,7 @@ def MonadDoOp : Monad_Op<"do", [RecursiveMemoryEffects]> {
 
 def MonadBindOp : Monad_Op<"bind", [
     Terminator,
+    MonadDoTerminatorOpInterface,
     HasParent<"MonadDoOp">,
     DeclareOpInterfaceMethods<BranchOpInterface>]> {
   let summary = "Binds the values of a monadic value to the next block";
@@ -102,6 +105,7 @@ def MonadBindOp : Monad_Op<"bind", [
 def MonadYieldOp : Monad_Op<"yield", [
     Pure,
     Terminator,
+    MonadDoTerminatorOpInterface,
     HasParent<"MonadDoOp">]> {
   let summary = "Ends a monadic computation with its result";
   let description = [{
@@ -177,6 +181,7 @@ def MonadEitherRightOp : Monad_Op<"either.right", [
 
 def MonadEitherBranchOp : Monad_Op<"either.branch", [
     Terminator,
+    MonadDoTerminatorOpInterface,
     DeclareOpInterfaceMethods<BranchOpInterface>]> {
   let summary = "Branches on the side of an either value";
   let description = [{

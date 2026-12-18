@@ -17,6 +17,7 @@
 
 #include "fum/Dialect/Monad/IR/MonadDialect.h"
 #include "fum/Dialect/Monad/IR/MonadTypes.h"
+#include "fum/Dialect/Monad/Interfaces/MonadOpInterfaces.h"
 
 #define GET_OP_CLASSES
 #include "fum/Dialect/Monad/IR/MonadOps.h.inc"
