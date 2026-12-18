@@ -7,6 +7,7 @@ set(LIBS
     MLIRDepInterfaces
     MLIRDepTransforms
     MLIRMonadDialect
+    MLIRMonadInterfaces
     MLIRTransformDialect
   )
 add_llvm_executable(fum-opt fum-opt.cpp)

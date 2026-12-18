@@ -7,6 +7,7 @@ add_mlir_dialect_library(MLIRMonadDialect
   ${PROJECT_SOURCE_DIR}/include/
 
   DEPENDS
+  MLIRMonadOpInterfacesIncGen
   MLIRMonadOpsIncGen
   MLIRMonadTypeInterfacesIncGen
 
