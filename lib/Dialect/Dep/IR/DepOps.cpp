@@ -333,6 +333,28 @@ ParseResult DepTypeConstructorOp::parse(OpAsmParser &parser,
   return success();
 }
 
+LogicalResult DepPureCallOp::verify() {
+  ModuleOp moduleOp = getOperation()->getParentOfType<ModuleOp>();
+  Operation* calleeOp = SymbolTable::lookupSymbolIn(moduleOp, getCallee());
+
+  if (!isa<DepFuncOp>(*calleeOp))
+    return emitOpError() << "callee is not a dep.func operation";
+
+  DepFuncOp funcOp = dyn_cast<DepFuncOp>(calleeOp);
+
+  if (failed(verifyPureRegion(funcOp, funcOp.getRequires(), "requires")))
+    return failure();
+
+  // for now the contract is "trust me bro"
+  //if (failed(verifyPureRegion(funcOp, funcOp.getBody(), "body")))
+  //  return failure();
+
+  if (failed(verifyPureRegion(funcOp, funcOp.getEnsures(), "ensures")))
+    return failure();
+
+  return success();
+}
+
 void DepTypeConstructorOp::print(OpAsmPrinter &printer) {
   printer << ' ';
   if (std::optional<StringRef> visibility = getSymVisibility()) {
@@ -592,12 +614,12 @@ static LogicalResult unwrapContractBlocksUnderMap(
         Operation* lhsOp = lhs.getDefiningOp();
         Operation* rhsOp = rhs.getDefiningOp();
 
-        if (isa<DepGetParamOp>(lhsOp))
+        if (lhsOp && isa<DepGetParamOp>(lhsOp))
         {
           rewriter.create<DepBind>(rewriter.getUnknownLoc(), TypeAttr::get(dyn_cast<DepGetParamOp>(lhsOp).getDepType()), rhs);
         }
 
-        else if (isa<DepGetParamOp>(rhsOp))
+        else if (rhsOp && isa<DepGetParamOp>(rhsOp))
         {
           rewriter.create<DepBind>(rewriter.getUnknownLoc(), TypeAttr::get(dyn_cast<DepGetParamOp>(rhsOp).getDepType()), lhs);
         }
@@ -652,7 +674,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
   if (!isa<DepFuncOp>(*calleeOp))
     return emitError(callOp->getLoc()) << "callee is not a dep.func operation";
 
-  DepFuncOp funcOp = dyn_cast<DepFuncOp>(*calleeOp);
+  DepFuncOp funcOp = dyn_cast<DepFuncOp>(calleeOp);
 
   // if we have a requires block
   if (funcOp.getRequires().getBlocks().size())
@@ -705,7 +727,7 @@ LogicalResult extractContractFromCall(Operation* callOp, IRRewriter& builder)
 
     for (int i=0; i < op.getResults().size(); ++i)
     {
-      map.map(ensuresBlock.getArguments()[i], op.getResults()[i]);
+      map.map(ensuresBlock.getArguments()[i+op.getNumOperands()], op.getResults()[i]);
       if (isa<DependentBitVectorType>(op.getResults()[i].getType()))
       {
         DependentBitVectorType srcType =
@@ -763,6 +785,11 @@ LogicalResult normaliseFunction(Operation* funcOp, IRRewriter& rewriter)
       map.map(ensuresBlock.getArgument(i), op.getBody().getArgument(i));
     }
 
+    for (int i=0; i < funcOp->getResults().size(); ++i)
+    {
+      map.map(ensuresBlock.getArguments()[i+funcOp->getNumOperands()], funcOp->getResults()[i]);
+    }
+
     // set the insertion point just before the yield op
     rewriter.setInsertionPoint(&op.getBody().back().back());
 
@@ -776,6 +803,11 @@ LogicalResult normaliseFunction(Operation* funcOp, IRRewriter& rewriter)
 /* This section provides the facts that are emitted by each of the bitvector
  * assembly operations, for use in the dependent typechecking phase
  */
+
+LogicalResult BitvectorConcatOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
 
 LogicalResult BitvectorConcatOp::createFact(OpBuilder& builder)
 {
@@ -798,8 +830,72 @@ LogicalResult BitvectorConcatOp::createFact(OpBuilder& builder)
 	return success();
 }
 
-LogicalResult BitvectorConcatOp::createCondition(OpBuilder& builder)
+LogicalResult BitvectorZextOp::createCondition(OpBuilder& builder)
 {
+  Value paramWidth = DepGetParamOp::create(builder, getLoc(), getValue().getType());
+  Value assert = arith::CmpIOp::create(builder, getLoc(), arith::CmpIPredicate::uge, getOutWidth(), paramWidth);
+
+  builder.create<DepCallRequiresOp>(getLoc(), assert, "zero-extend width must be greater than original");
+
+  return success();
+}
+
+LogicalResult BitvectorZextOp::createFact(OpBuilder& builder)
+{
+  Type i64 = builder.getI64Type();
+  DepBind::create(builder, getLoc(), getResult().getType(), getOutWidth());
+
+  return success();
+}
+
+LogicalResult BitvectorZerosOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
+
+LogicalResult BitvectorZerosOp::createFact(OpBuilder& builder)
+{
+  DepBind::create(builder, getLoc(), getResult().getType(), getOutWidth());
+  return success();
+}
+
+LogicalResult BitvectorOnesOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
+
+LogicalResult BitvectorOnesOp::createFact(OpBuilder& builder)
+{
+  DepBind::create(builder, getLoc(), getResult().getType(), getOutWidth());
+  return success();
+}
+
+LogicalResult BitvectorEmptyOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
+
+LogicalResult BitvectorEmptyOp::createFact(OpBuilder& builder)
+{
+  return success();
+}
+
+LogicalResult BitvectorFromIntOp::createCondition(OpBuilder& builder)
+{
+  return success();
+}
+
+LogicalResult BitvectorFromIntOp::createFact(OpBuilder& builder)
+{
+  Type intType = getOutWidth().getType();
+
+  int width = 64; // default
+  if (isa<IntegerType>(intType))
+    width = dyn_cast<IntegerType>(intType).getWidth();
+
+  Value widthValue = arith::ConstantIntOp::create(builder, getLoc(), builder.getI64Type(), width);
+  DepBind::create(builder, getLoc(), getResult().getType(), widthValue);
+
   return success();
 }
 

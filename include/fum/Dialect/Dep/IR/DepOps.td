@@ -20,6 +20,7 @@ include "mlir/Interfaces/InferIntRangeInterface.td"
 include "mlir/IR/SymbolInterfaces.td"
 
 def DepFuncOp : Dep_Op<"func", [
+    IsolatedFromAbove,
     Symbol,
     SymbolName,
     SymbolVisibility]> {
@@ -95,6 +96,18 @@ def DepCallOp : Dep_Op<"call"> {
     Variadic<AnyType>:$operands
   );
   let results = (outs Variadic<AnyType>:$results);
+  let assemblyFormat =
+      "$callee `(` $operands `)` attr-dict `:` functional-type($operands, $results)";
+}
+
+def DepPureCallOp : Dep_Op<"pure_call", [Pure]> {
+  let summary = "Call a pure function accepting dependent types";
+  let arguments = (ins
+    SymbolRefAttr:$callee,
+    Variadic<AnyType>:$operands
+  );
+  let results = (outs Variadic<AnyType>:$results);
+  let hasVerifier = 1;
   let assemblyFormat =
       "$callee `(` $operands `)` attr-dict `:` functional-type($operands, $results)";
 }
@@ -263,7 +276,7 @@ def BitvectorConcatOp : Dep_Op<"bitvector.concat", [DeclareOpInterfaceMethods<De
 	let results = (outs DepBitVectorType);
 }
 
-def BitvectorZextOp : Dep_Op<"bitvector.zext"> {
+def BitvectorZextOp : Dep_Op<"bitvector.zext", [DeclareOpInterfaceMethods<DepFactInterface>]> {
 	let summary = "Lengthens the input bitvector by padding zeros next to the MSB.";
 	let description = [{"Lengthens the input bitvector by padding zeros next to the MSB"}];
 
@@ -275,7 +288,7 @@ def BitvectorZextOp : Dep_Op<"bitvector.zext"> {
 	let results = (outs DepBitVectorType);
 }
 
-def BitvectorZerosOp : Dep_Op<"bitvector.zeros"> {
+def BitvectorZerosOp : Dep_Op<"bitvector.zeros", [DeclareOpInterfaceMethods<DepFactInterface>]> {
 	let summary = "Returns a fully reset bitvector of the given length";
 
 	let arguments = (ins
@@ -285,7 +298,7 @@ def BitvectorZerosOp : Dep_Op<"bitvector.zeros"> {
 	let results = (outs DepBitVectorType);
 }
 
-def BitvectorOnesOp : Dep_Op<"bitvector.ones"> {
+def BitvectorOnesOp : Dep_Op<"bitvector.ones", [DeclareOpInterfaceMethods<DepFactInterface>]> {
 	let summary = "Returns a fully set bitvector of the given length";
 
 	let arguments = (ins
@@ -295,7 +308,7 @@ def BitvectorOnesOp : Dep_Op<"bitvector.ones"> {
 	let results = (outs DepBitVectorType);
 }
 
-def BitvectorEmptyOp : Dep_Op<"bitvector.empty"> {
+def BitvectorEmptyOp : Dep_Op<"bitvector.empty", [DeclareOpInterfaceMethods<DepFactInterface>]> {
 	let summary = "Checks if a bitvector is empty";
 
 	let arguments = (ins
@@ -303,6 +316,26 @@ def BitvectorEmptyOp : Dep_Op<"bitvector.empty"> {
 	);
 
 	let results = (outs I1);
+}
+
+def BitvectorFromIntOp : Dep_Op<"bitvector.from_int", [DeclareOpInterfaceMethods<DepFactInterface>]> {
+	let summary = "Converts an integer to a bitvector, maintaining the width";
+
+	let arguments = (ins
+		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorToIntOp : Dep_Op<"bitvector.to_int"> {
+	let summary = "Converts a bitvector to a 64-bit integer";
+
+	let arguments = (ins
+    DepBitVectorType:$vec
+	);
+
+	let results = (outs I64);
 }
 
 def BitvectorShlOp : Dep_Op<"bitvector.shl"> {
@@ -338,12 +371,54 @@ def BitvectorOrOp : Dep_Op<"bitvector.or"> {
 	let results = (outs DepBitVectorType);
 }
 
+def BitvectorAndOp : Dep_Op<"bitvector.and"> {
+	let summary = "Bitwise AND between two bitvectors";
+
+	let arguments = (ins
+		DepBitVectorType:$x1,
+		DepBitVectorType:$x2
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorEqualOp : Dep_Op<"bitvector.equal"> {
+	let summary = "Equality check";
+
+	let arguments = (ins
+		DepBitVectorType:$x1,
+		DepBitVectorType:$x2
+	);
+
+	let results = (outs I1);
+}
+
 def BitvectorRotateRightOp : Dep_Op<"bitvector.ror"> {
 	let summary = "Bitvector right rotate";
 
 	let arguments = (ins
 		DepBitVectorType:$x1,
 		SignlessIntegerOrIndexLike:$out_width
+	);
+
+	let results = (outs DepBitVectorType);
+}
+
+def BitvectorNonZeroOp : Dep_Op<"bitvector.nonzero"> {
+	let summary = "Whether the contents of the bitvector is nonzero";
+
+	let arguments = (ins
+		DepBitVectorType:$x1
+	);
+
+	let results = (outs I1);
+}
+
+def BitvectorInvertOp : Dep_Op<"bitvector.invert"> {
+	let summary = "Logical not";
+
+	let arguments = (ins
+		DepBitVectorType:$x1
 	);
 
 	let results = (outs DepBitVectorType);

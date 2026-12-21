@@ -19,5 +19,20 @@ def DepTypeExtractPass : Pass<"dependent-extract"> {
   ];
 }
 
+def DepBindPass : Pass<"dependent-bind"> {
+  let summary = "Eliminate the bind operations introduced above by substituting the bound values";
+  let dependentDialects = [
+    "::mlir::arith::ArithDialect",
+    "::mlir::cf::ControlFlowDialect"
+  ];
+}
+
+def DepStripCheckPass : Pass<"dependent-check-erase"> {
+  let summary = "Strip unnecessary checks after typechecking, local precondition checks (which are checked outside) and external postcondition checks (which are checked inside)";
+  let dependentDialects = [
+    "::mlir::arith::ArithDialect",
+    "::mlir::cf::ControlFlowDialect"
+  ];
+}
 
 #endif // DEP_PASS

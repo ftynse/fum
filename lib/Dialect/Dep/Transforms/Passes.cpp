@@ -25,6 +25,8 @@
 namespace mlir::dep {
 #define GEN_PASS_DEF_DEPTYPECHECKPASS
 #define GEN_PASS_DEF_DEPTYPEEXTRACTPASS
+#define GEN_PASS_DEF_DEPBINDPASS
+#define GEN_PASS_DEF_DEPSTRIPCHECKPASS
 
 #include "fum/Dialect/Dep/Transforms/Passes.h.inc"
 
@@ -89,7 +91,12 @@ class DepTypeExtractPass
 
     if (funcNormaliseResult.wasInterrupted())
       return signalPassFailure();
+  }
+};
 
+class DepBindPass
+    : public dep::impl::DepBindPassBase<DepBindPass> {
+  void runOnOperation() override {
     std::map<DependentBitVectorType, Value, DependentBitVectorTypeCompare> replacements;
     WalkResult bindResult = getOperation()->walk([&](Operation* op)
       {
@@ -117,6 +124,48 @@ class DepTypeExtractPass
         }
 
         return WalkResult::advance();
+      });
+
+    if (bindResult.wasInterrupted())
+      return signalPassFailure();
+  }
+};
+
+class DepStripCheckPass
+    : public dep::impl::DepStripCheckPassBase<DepStripCheckPass> {
+  void runOnOperation() override {
+    // we can eliminate call_requires operations within a function which are
+    // already satisfied by the preconditions of the function.
+    // We tell this by running CSE, and observing they have the same value
+    Value localRequiresAssert;
+    getOperation()->walk([&](Operation* op)
+      {
+        if (isa<DepLocalRequiresOp>(op))
+          localRequiresAssert = op->getOpOperand(0).get();
+
+        if (isa<DepCallRequiresOp>(op) &&
+            localRequiresAssert.getParentBlock() == op->getBlock() &&
+            localRequiresAssert == op->getOperand(0)
+            )
+        {
+          IRRewriter rewriter(op);
+          rewriter.eraseOp(op);
+        }
+      });
+
+    // get rid of call_ensures and local_requires operations
+    getOperation()->walk([](Operation* op)
+      {
+        if (isa<DepCallEnsuresOp>(op))
+        {
+          IRRewriter rewriter(op);
+          rewriter.eraseOp(op);
+        }
+        if (isa<DepLocalRequiresOp>(op))
+        {
+          IRRewriter rewriter(op);
+          rewriter.eraseOp(op);
+        }
       });
   }
 };

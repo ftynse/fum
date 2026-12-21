@@ -1,15 +1,19 @@
 module {
-	dep.func @ZeroExtend(%out_width : i64, %value : !dep.bitvector<"N">, %N : i64)
+	dep.func @ZeroExtend(%out_width : i64, %value : !dep.bitvector<"N">)
 		->!dep.bitvector<"out_width">
-		binds {
-			%out_width -> "out_width",
-			%N -> "N"
-		}
-		requires {
-		^bb0(%arg0 : i64, %arg1 : i64):
-			%assert = arith.cmpi uge, %arg0, %arg1 : i64
-			dep.yield %assert : i1
-		}
+  requires {
+  ^bb0(%out_width : i64, %value : !dep.bitvector<"N">):
+    %N = dep.get_param %value : i64
+		%assert = arith.cmpi uge, %out_width, %N : i64
+		dep.yield %assert : i1
+	}
+  ensures {
+  ^bb0(%out_width : i64, %value : !dep.bitvector<"N">, %out : !dep.bitvector<"out_width">):
+    %N = dep.get_param %value : i64
+    %out = dep.get_param %out : i64
+    %assert = arith.cmpi eq, %N, %out : i64
+		dep.yield %assert : i1
+	}
 	{
 		%ret = "dep.bitvector.zext"(%value, %out_width) :
 			(!dep.bitvector<"N">, i64) -> (!dep.bitvector<"out_width">)
