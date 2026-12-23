@@ -23,7 +23,8 @@ using namespace mlir::monad;
 // MonadDoOp
 //===----------------------------------------------------------------------===//
 
-/// Verifies block predecessors and that all terminators belong to Monad.
+/// Verifies block predecessors and that every terminator implements
+/// `MonadDoTerminatorOpInterface`.
 LogicalResult MonadDoOp::verifyRegions() {
   for (Block &block : llvm::drop_begin(getBody())) {
     if (!block.getSinglePredecessor())
@@ -32,9 +33,9 @@ LogicalResult MonadDoOp::verifyRegions() {
                 "predecessor";
   }
   for (Block &block : getBody()) {
-    if (!isa_and_nonnull<MonadDialect>(block.getTerminator()->getDialect()))
-      return emitOpError()
-             << "expects every block terminator to belong to the monad dialect";
+    if (!isa<MonadDoTerminatorOpInterface>(block.getTerminator()))
+      return emitOpError() << "expects every block terminator to implement "
+                              "MonadDoTerminatorOpInterface";
   }
   return success();
 }

@@ -18,8 +18,15 @@
 #include "mlir/Tools/mlir-opt/MlirOptMain.h"
 
 #include "fum/Dialect/Dep/IR/DepDialect.h"
+#include "fum/Dialect/Dep/IR/DepOps.h"
 #include "fum/Dialect/Dep/Transforms/Passes.h"
 #include "fum/Dialect/Monad/IR/MonadDialect.h"
+#include "fum/Dialect/Monad/Interfaces/MonadOpInterfaces.h"
+
+/// Allows `dep.sum.switch` to end a block of a `monad.do`
+struct DepSumSwitchMonadDoTerminatorModel
+    : mlir::monad::MonadDoTerminatorOpInterface::ExternalModel<
+          DepSumSwitchMonadDoTerminatorModel, mlir::dep::DepSumSwitchOp> {};
 
 /// Attach dependent typing interfaces to upstream dialects.
 static void registerExternalInterfaces(mlir::DialectRegistry &registry) {
@@ -28,6 +35,11 @@ static void registerExternalInterfaces(mlir::DialectRegistry &registry) {
     mlir::IntegerType::attachInterface<mlir::dep::DepTypeParamInterface>(*ctx);
     mlir::IndexType::attachInterface<mlir::dep::DepTypeParamInterface>(*ctx);
   });
+  registry.addExtension(
+      +[](mlir::MLIRContext *ctx, mlir::dep::DepDialect *dialect) {
+        mlir::dep::DepSumSwitchOp::attachInterface<
+            DepSumSwitchMonadDoTerminatorModel>(*ctx);
+      });
 }
 
 int main(int argc, char **argv) {
