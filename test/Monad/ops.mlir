@@ -30,7 +30,7 @@ func.func @maybe_none() -> !monad.maybe<f32> {
   return %result : !monad.maybe<f32>
 }
 
-  // Bind the value carried by a maybe to a computation producing a maybe of
+// Bind the value carried by a maybe to a computation producing a maybe of
 // another type.
 // CHECK-LABEL: func.func @bind
 // CHECK-SAME: (%[[INPUT:.+]]: !monad.maybe<i32>)

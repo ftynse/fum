@@ -18,10 +18,9 @@ def MonadDoTerminatorOpInterface : OpInterface<"MonadDoTerminatorOpInterface"> {
   let cppNamespace = "::mlir::monad";
 
   let verify = [{
-    if (!$_op->template hasTrait<::mlir::OpTrait::IsTerminator>())
-      return $_op->emitOpError()
-             << "implements MonadDoTerminatorOpInterface but is not a "
-                "terminator";
+    static_assert(ConcreteOp::template hasTrait<::mlir::OpTrait::IsTerminator>(),
+                  "MonadDoTerminatorOpInterface must only be attached to "
+                  "terminators");
     return ::mlir::success();
   }];
 }
