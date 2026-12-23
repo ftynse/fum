@@ -13,8 +13,7 @@ include "mlir/IR/Interfaces.td"
 
 def MonadDoTerminatorOpInterface : OpInterface<"MonadDoTerminatorOpInterface"> {
   let description = [{
-    Terminators that may end a block of a `monad.do`. Only operations that
-    implement this interface are accepted there.
+    Terminators that may end a block of a `monad.do`.
   }];
   let cppNamespace = "::mlir::monad";
 
